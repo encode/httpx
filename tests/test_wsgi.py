@@ -129,6 +129,47 @@ def test_wsgi_http_error():
         client.get("http://www.example.org/")
 
 
+def raise_exc_before_response(
+    environ: WSGIEnvironment, start_response: StartResponse
+) -> typing.Iterable[bytes]:
+    raise RuntimeError()
+
+
+def raise_exc_after_response(
+    environ: WSGIEnvironment, start_response: StartResponse
+) -> typing.Iterable[bytes]:
+    start_response("200 OK", [("Content-type", "text/plain")])
+    raise RuntimeError()
+
+
+def test_wsgi_exc_no_raise():
+    transport = httpx.WSGITransport(
+        app=raise_exc_before_response, raise_app_exceptions=False
+    )
+    client = httpx.Client(transport=transport)
+    response = client.get("http://www.example.org/")
+
+    assert response.status_code == 500
+    assert response.content == b""
+
+
+def test_wsgi_exc_no_raise_after_response():
+    transport = httpx.WSGITransport(
+        app=raise_exc_after_response, raise_app_exceptions=False
+    )
+    client = httpx.Client(transport=transport)
+    response = client.get("http://www.example.org/")
+
+    assert response.status_code == 200
+
+
+def test_wsgi_exc_raise():
+    transport = httpx.WSGITransport(app=raise_exc_before_response)
+    client = httpx.Client(transport=transport)
+    with pytest.raises(RuntimeError):
+        client.get("http://www.example.org/")
+
+
 def test_wsgi_generator():
     output = [b"", b"", b"Some content", b" and more content"]
     transport = httpx.WSGITransport(app=application_factory(output))

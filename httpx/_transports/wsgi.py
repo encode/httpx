@@ -131,7 +131,21 @@ class WSGITransport(BaseTransport):
             seen_exc_info = exc_info
             return lambda _: None
 
-        result = self.app(environ, start_response)
+        try:
+            result = self.app(environ, start_response)
+        except Exception:
+            if self.raise_app_exceptions:
+                raise
+
+            # The application raised without calling `start_response()`, or after
+            # an incomplete `start_response()` call. Fall back to a `500` response
+            # so that `raise_app_exceptions=False` returns an error response
+            # rather than propagating the exception.
+            result = []
+            if seen_status is None:
+                seen_status = "500 Internal Server Error"
+            if seen_response_headers is None:
+                seen_response_headers = []
 
         stream = WSGIByteStream(result)
 
