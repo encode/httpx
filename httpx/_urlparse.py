@@ -410,6 +410,9 @@ def normalize_port(port: str | int | None, scheme: str) -> int | None:
     except ValueError:
         raise InvalidURL(f"Invalid port: {port!r}")
 
+    if port_as_int < 0 or port_as_int > 65535:
+        raise InvalidURL(f"Invalid port: {port!r}")
+
     # See https://url.spec.whatwg.org/#url-miscellaneous
     default_port = {"ftp": 21, "http": 80, "https": 443, "ws": 80, "wss": 443}.get(
         scheme

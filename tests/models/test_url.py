@@ -255,6 +255,13 @@ def test_url_invalid_port():
     assert str(exc.value) == "Invalid port: 'abc'"
 
 
+@pytest.mark.parametrize("port", ["65536", "99999", "-1"])
+def test_url_invalid_port_range(port):
+    with pytest.raises(httpx.InvalidURL) as exc:
+        httpx.URL(f"https://example.com:{port}/")
+    assert str(exc.value) == f"Invalid port: '{port}'"
+
+
 # Tests for path handling
 
 
