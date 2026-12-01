@@ -66,6 +66,26 @@ def test_digest_auth_with_401():
         flow.send(response)
 
 
+def test_digest_auth_with_401_no_opaque():
+    auth = httpx.DigestAuth(username="user", password="pass")
+    request = httpx.Request("GET", "https://www.example.com")
+
+    # The initial request should not include an auth header.
+    flow = auth.sync_auth_flow(request)
+    request = next(flow)
+    assert "Authorization" not in request.headers
+
+    # A challenge without an opaque parameter produces a digest
+    # without an opaque field.
+    headers = {"WWW-Authenticate": 'Digest realm="...", qop="auth", nonce="..."'}
+    response = httpx.Response(
+        content=b"Auth required", status_code=401, headers=headers, request=request
+    )
+    request = flow.send(response)
+    assert request.headers["Authorization"].startswith("Digest")
+    assert "opaque" not in request.headers["Authorization"]
+
+
 def test_digest_auth_with_401_nonce_counting():
     auth = httpx.DigestAuth(username="user", password="pass")
     request = httpx.Request("GET", "https://www.example.com")
