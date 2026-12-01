@@ -74,6 +74,12 @@ A fast and powerful RPC framework based on ASGI/WSGI. Use HTTPX as the client of
 
 ## Libraries with HTTPX support
 
+### AllSwap Python SDK
+
+[GitHub](https://github.com/1138014573/allswap-python) - [Documentation](https://allswap.io/docs)
+
+An asynchronous Python SDK for the AllSwap Partner API v2 built on HTTPX and local 49-chain address & memo/tag validation.
+
 ### Authlib
 
 [GitHub](https://github.com/lepture/authlib) - [Documentation](https://docs.authlib.org/en/latest/)
