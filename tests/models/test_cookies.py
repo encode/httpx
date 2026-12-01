@@ -20,6 +20,14 @@ def test_cookies():
     assert bool(cookies) is False
 
 
+def test_cookies_clear():
+    cookies = httpx.Cookies()
+    cookies.set("name", "value", domain="example.com")
+
+    cookies.clear()
+    assert len(cookies) == 0
+
+
 def test_cookies_update():
     cookies = httpx.Cookies()
     more_cookies = httpx.Cookies()
@@ -50,6 +58,16 @@ def test_cookies_with_domain_and_path():
     assert len(cookies) == 1
     cookies.delete("name", domain="example.com", path="/subpath/2")
     assert len(cookies) == 0
+
+
+def test_cookies_get_with_mismatched_domain_or_path():
+    cookies = httpx.Cookies()
+    cookies.set("name", "value", domain="example.com", path="/subpath/1")
+
+    # A cookie with a matching name but a different domain or path is skipped.
+    assert cookies.get("name", domain="other.com") is None
+    assert cookies.get("name", path="/subpath/2") is None
+    assert cookies.get("name", domain="example.com", path="/subpath/1") == "value"
 
 
 def test_multiple_set_cookie():
