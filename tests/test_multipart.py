@@ -79,6 +79,7 @@ def test_multipart_explicit_boundary(header: str) -> None:
 @pytest.mark.parametrize(
     "header",
     [
+        "multipart/form-data",
         "multipart/form-data; charset=utf-8",
         "multipart/form-data; charset=utf-8; ",
     ],
