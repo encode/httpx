@@ -64,6 +64,14 @@ def test_response_text():
     }
 
 
+def test_response_text_is_cached():
+    response = httpx.Response(200, content=b"Hello, world!")
+    first = response.text
+    assert first == "Hello, world!"
+    # Reading `.text` again returns the cached value.
+    assert response.text is first
+
+
 def test_response_html():
     response = httpx.Response(200, html="<html><body>Hello, world!</html></body>")
 
