@@ -25,6 +25,11 @@ except ImportError:  # pragma: no cover
     except ImportError:
         brotli = None
 
+# We need the `output_buffer_limit` that Brotli 1.2 added, along with
+# `can_accept_more_data`, to bound the output of each decompression step.
+if brotli is not None and not hasattr(brotli.Decompressor, "can_accept_more_data"):
+    brotli = None  # pragma: no cover
+
 
 # Zstandard support is optional
 try:
@@ -33,8 +38,13 @@ except ImportError:  # pragma: no cover
     zstandard = None  # type: ignore
 
 
+# Each decompression step outputs about this many bytes at most, so that a small
+# but highly compressed response can't expand into a lot of memory at once.
+DECOMPRESSION_CHUNK_SIZE = 256 * 1024
+
+
 class ContentDecoder:
-    def decode(self, data: bytes) -> bytes:
+    def decode(self, data: bytes) -> typing.Iterator[bytes]:
         raise NotImplementedError()  # pragma: no cover
 
     def flush(self) -> bytes:
@@ -46,8 +56,8 @@ class IdentityDecoder(ContentDecoder):
     Handle unencoded data.
     """
 
-    def decode(self, data: bytes) -> bytes:
-        return data
+    def decode(self, data: bytes) -> typing.Iterator[bytes]:
+        yield data
 
     def flush(self) -> bytes:
         return b""
@@ -64,16 +74,22 @@ class DeflateDecoder(ContentDecoder):
         self.first_attempt = True
         self.decompressor = zlib.decompressobj()
 
-    def decode(self, data: bytes) -> bytes:
-        was_first_attempt = self.first_attempt
-        self.first_attempt = False
-        try:
-            return self.decompressor.decompress(data)
-        except zlib.error as exc:
-            if was_first_attempt:
-                self.decompressor = zlib.decompressobj(-zlib.MAX_WBITS)
-                return self.decode(data)
-            raise DecodingError(str(exc)) from exc
+    def decode(self, data: bytes) -> typing.Iterator[bytes]:
+        while True:
+            was_first_attempt = self.first_attempt
+            self.first_attempt = False
+            try:
+                output = self.decompressor.decompress(data, DECOMPRESSION_CHUNK_SIZE)
+            except zlib.error as exc:
+                if was_first_attempt:
+                    self.decompressor = zlib.decompressobj(-zlib.MAX_WBITS)
+                    continue
+                raise DecodingError(str(exc)) from exc
+            if output:
+                yield output
+            if len(output) < DECOMPRESSION_CHUNK_SIZE:
+                return
+            data = self.decompressor.unconsumed_tail
 
     def flush(self) -> bytes:
         try:
@@ -92,11 +108,17 @@ class GZipDecoder(ContentDecoder):
     def __init__(self) -> None:
         self.decompressor = zlib.decompressobj(zlib.MAX_WBITS | 16)
 
-    def decode(self, data: bytes) -> bytes:
-        try:
-            return self.decompressor.decompress(data)
-        except zlib.error as exc:
-            raise DecodingError(str(exc)) from exc
+    def decode(self, data: bytes) -> typing.Iterator[bytes]:
+        while True:
+            try:
+                output = self.decompressor.decompress(data, DECOMPRESSION_CHUNK_SIZE)
+            except zlib.error as exc:
+                raise DecodingError(str(exc)) from exc
+            if output:
+                yield output
+            if len(output) < DECOMPRESSION_CHUNK_SIZE:
+                return
+            data = self.decompressor.unconsumed_tail
 
     def flush(self) -> bytes:
         try:
@@ -125,7 +147,7 @@ class BrotliDecoder(ContentDecoder):
 
         self.decompressor = brotli.Decompressor()
         self.seen_data = False
-        self._decompress: typing.Callable[[bytes], bytes]
+        self._decompress: typing.Callable[..., bytes]
         if hasattr(self.decompressor, "decompress"):
             # The 'brotlicffi' package.
             self._decompress = self.decompressor.decompress  # pragma: no cover
@@ -133,14 +155,22 @@ class BrotliDecoder(ContentDecoder):
             # The 'brotli' package.
             self._decompress = self.decompressor.process  # pragma: no cover
 
-    def decode(self, data: bytes) -> bytes:
+    def decode(self, data: bytes) -> typing.Iterator[bytes]:
         if not data:
-            return b""
+            return
         self.seen_data = True
-        try:
-            return self._decompress(data)
-        except brotli.error as exc:
-            raise DecodingError(str(exc)) from exc
+        while True:
+            try:
+                output = self._decompress(
+                    data, output_buffer_limit=DECOMPRESSION_CHUNK_SIZE
+                )
+            except brotli.error as exc:
+                raise DecodingError(str(exc)) from exc
+            if output:
+                yield output
+            if len(output) < DECOMPRESSION_CHUNK_SIZE:
+                return
+            data = b""
 
     def flush(self) -> bytes:
         if not self.seen_data:
@@ -177,7 +207,7 @@ class ZStandardDecoder(ContentDecoder):
         self.decompressor = zstandard.ZstdDecompressor().decompressobj()
         self.seen_data = False
 
-    def decode(self, data: bytes) -> bytes:
+    def decode(self, data: bytes) -> typing.Iterator[bytes]:
         assert zstandard is not None
         self.seen_data = True
         output = io.BytesIO()
@@ -189,7 +219,8 @@ class ZStandardDecoder(ContentDecoder):
                 output.write(self.decompressor.decompress(unused_data))
         except zstandard.ZstdError as exc:
             raise DecodingError(str(exc)) from exc
-        return output.getvalue()
+        # The zstandard package can't bound the output of a decompression step.
+        yield output.getvalue()
 
     def flush(self) -> bytes:
         if not self.seen_data:
@@ -213,15 +244,22 @@ class MultiDecoder(ContentDecoder):
         # Note that we reverse the order for decoding.
         self.children = list(reversed(children))
 
-    def decode(self, data: bytes) -> bytes:
-        for child in self.children:
-            data = child.decode(data)
-        return data
+    def decode(self, data: bytes) -> typing.Iterator[bytes]:
+        return self._decode(data, 0)
+
+    def _decode(self, data: bytes, index: int) -> typing.Iterator[bytes]:
+        if index == len(self.children):
+            yield data
+            return
+        # Pass each chunk through the remaining decoders before decoding the
+        # next one, so that each decoder holds at most one chunk at a time.
+        for chunk in self.children[index].decode(data):
+            yield from self._decode(chunk, index + 1)
 
     def flush(self) -> bytes:
         data = b""
         for child in self.children:
-            data = child.decode(data) + child.flush()
+            data = b"".join(child.decode(data)) + child.flush()
         return data
 
 
