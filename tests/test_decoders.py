@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gzip
 import io
 import typing
 import zlib
@@ -180,6 +181,48 @@ def test_multi_with_identity():
         content=compressed_body,
     )
     assert response.content == body
+
+
+ZEROS = b"\0" * 2**22  # 4 MiB
+BROTLI_ZEROS = bytes.fromhex("9bffff3ff82700e2b14020f7fe07")  # brotli.compress(ZEROS)
+
+
+@pytest.mark.parametrize(
+    ["header_value", "compressed_body"],
+    [
+        pytest.param(b"gzip", gzip.compress(ZEROS), id="gzip"),
+        pytest.param(b"deflate", zlib.compress(ZEROS), id="deflate"),
+        pytest.param(b"br", BROTLI_ZEROS, id="br"),
+        pytest.param(
+            b"gzip, gzip", gzip.compress(gzip.compress(ZEROS)), id="gzip-gzip"
+        ),
+        pytest.param(b"br, gzip", gzip.compress(BROTLI_ZEROS), id="br-gzip"),
+    ],
+)
+def test_highly_compressed_content_decodes_in_bounded_chunks(
+    header_value, compressed_body
+):
+    headers = [(b"Content-Encoding", header_value)]
+    response = httpx.Response(200, headers=headers, content=iter([compressed_body]))
+    chunks = list(response.iter_bytes())
+    assert b"".join(chunks) == ZEROS
+    assert max(len(chunk) for chunk in chunks) <= 512 * 1024
+
+
+def test_at_most_five_content_encodings():
+    body = b"test 123"
+    compressed_body = body
+    for _ in range(5):
+        compressed_body = gzip.compress(compressed_body)
+
+    # Empty and unknown list elements don't count.
+    headers = [(b"Content-Encoding", b"gzip, gzip, gzip, gzip, gzip, foo,")]
+    response = httpx.Response(200, headers=headers, content=compressed_body)
+    assert response.content == body
+
+    headers = [(b"Content-Encoding", b"gzip, gzip, gzip, gzip, gzip, gzip")]
+    with pytest.raises(httpx.DecodingError):
+        httpx.Response(200, headers=headers, content=gzip.compress(compressed_body))
 
 
 @pytest.mark.anyio
