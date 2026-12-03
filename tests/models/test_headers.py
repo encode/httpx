@@ -214,6 +214,13 @@ def test_parse_header_links(value, expected):
     assert all(link in all_links for link in expected)
 
 
+def test_parse_header_links_equals_in_parameter_value():
+    response = httpx.Response(
+        200, headers={"Link": '</page/2>; title="a=b"; rel="next"'}
+    )
+    assert response.links == {"next": {"url": "/page/2", "title": "a=b", "rel": "next"}}
+
+
 def test_parse_header_links_no_link():
     all_links = httpx.Response(200).links
     assert all_links == {}
