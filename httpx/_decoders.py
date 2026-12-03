@@ -42,6 +42,9 @@ except ImportError:  # pragma: no cover
 # but highly compressed response can't expand into a lot of memory at once.
 DECOMPRESSION_CHUNK_SIZE = 256 * 1024
 
+# Each content encoding adds a decoder, and no real server applies more than this.
+MAX_CONTENT_ENCODINGS = 5
+
 
 class ContentDecoder:
     def decode(self, data: bytes) -> typing.Iterator[bytes]:

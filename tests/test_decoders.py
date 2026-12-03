@@ -209,6 +209,22 @@ def test_highly_compressed_content_decodes_in_bounded_chunks(
     assert max(len(chunk) for chunk in chunks) <= 512 * 1024
 
 
+def test_at_most_five_content_encodings():
+    body = b"test 123"
+    compressed_body = body
+    for _ in range(5):
+        compressed_body = gzip.compress(compressed_body)
+
+    # Empty and unknown list elements don't count.
+    headers = [(b"Content-Encoding", b"gzip, gzip, gzip, gzip, gzip, foo,")]
+    response = httpx.Response(200, headers=headers, content=compressed_body)
+    assert response.content == body
+
+    headers = [(b"Content-Encoding", b"gzip, gzip, gzip, gzip, gzip, gzip")]
+    with pytest.raises(httpx.DecodingError):
+        httpx.Response(200, headers=headers, content=gzip.compress(compressed_body))
+
+
 @pytest.mark.anyio
 async def test_streaming():
     body = b"test 123"

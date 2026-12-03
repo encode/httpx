@@ -12,6 +12,7 @@ from http.cookiejar import Cookie, CookieJar
 
 from ._content import ByteStream, UnattachedStream, encode_request, encode_response
 from ._decoders import (
+    MAX_CONTENT_ENCODINGS,
     SUPPORTED_DECODERS,
     ByteChunker,
     ContentDecoder,
@@ -23,6 +24,7 @@ from ._decoders import (
 )
 from ._exceptions import (
     CookieConflict,
+    DecodingError,
     HTTPStatusError,
     RequestNotRead,
     ResponseNotRead,
@@ -711,6 +713,11 @@ class Response:
                     decoders.append(decoder_cls())
                 except KeyError:
                     continue
+                if len(decoders) > MAX_CONTENT_ENCODINGS:
+                    raise DecodingError(
+                        f"More than {MAX_CONTENT_ENCODINGS} content encodings",
+                        request=self._request,
+                    )
 
             if len(decoders) == 1:
                 self._decoder = decoders[0]
