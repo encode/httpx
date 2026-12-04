@@ -373,3 +373,26 @@ async def test_server_extensions(server):
         response = await client.get(url)
     assert response.status_code == 200
     assert response.extensions["http_version"] == b"HTTP/1.1"
+
+
+@pytest.mark.anyio
+async def test_aclose_when_already_closed():
+    client = httpx.AsyncClient()
+    await client.aclose()
+
+    # Closing an already-closed client is a no-op.
+    await client.aclose()
+
+    assert client.is_closed
+
+
+@pytest.mark.anyio
+async def test_mounted_none_transport():
+    # Mounts may use `None` to fall back to the default transport for a
+    # given URL pattern. Entering, exiting and closing the client should
+    # skip over these `None` entries.
+    async with httpx.AsyncClient(mounts={"custom://": None}):
+        pass
+
+    client = httpx.AsyncClient(mounts={"custom://": None})
+    await client.aclose()
