@@ -90,6 +90,14 @@ __all__ = ["AsyncByteStream", "SyncByteStream"]
 
 
 class SyncByteStream:
+    """
+    A synchronous byte stream, such as the stream used for the content
+    of a request or a response.
+
+    To implement a custom stream, subclass `SyncByteStream` and override
+    the `.__iter__()` method.
+    """
+
     def __iter__(self) -> Iterator[bytes]:
         raise NotImplementedError(
             "The '__iter__' method must be implemented."
@@ -104,6 +112,14 @@ class SyncByteStream:
 
 
 class AsyncByteStream:
+    """
+    An asynchronous byte stream, such as the stream used for the content
+    of a request or a response.
+
+    To implement a custom stream, subclass `AsyncByteStream` and override
+    the `.__aiter__()` method.
+    """
+
     async def __aiter__(self) -> AsyncIterator[bytes]:
         raise NotImplementedError(
             "The '__aiter__' method must be implemented."

@@ -29,6 +29,11 @@ __all__ = ["ByteStream"]
 
 
 class ByteStream(AsyncByteStream, SyncByteStream):
+    """
+    A byte stream wrapping an in-memory `bytes` value, that can be used
+    as either a synchronous or an asynchronous stream.
+    """
+
     def __init__(self, stream: bytes) -> None:
         self._stream = stream
 

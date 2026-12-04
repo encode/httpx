@@ -13,6 +13,23 @@ __all__ = ["MockTransport"]
 
 
 class MockTransport(AsyncBaseTransport, BaseTransport):
+    """
+    A transport that maps requests to responses, using a custom handler,
+    without making any actual network requests.
+
+    Useful for testing, stubbing, or otherwise mocking out network
+    behaviour. The handler may be either a function or an async function,
+    for use with `Client` or `AsyncClient` respectively.
+
+    ```python
+    def handler(request):
+        return httpx.Response(200, json={"text": "Hello, world!"})
+
+    transport = httpx.MockTransport(handler)
+    client = httpx.Client(transport=transport)
+    ```
+    """
+
     def __init__(self, handler: SyncHandler | AsyncHandler) -> None:
         self.handler = handler
 
