@@ -485,7 +485,8 @@ def test_multipart_encode_filelike_without_seek() -> None:
 
     url = "https://www.example.com/"
     headers = {"Content-Type": "multipart/form-data; boundary=BOUNDARY"}
-    files = {"file": ReadOnlyFile(b"Hello, World!")}
+    fileobj: typing.Any = ReadOnlyFile(b"Hello, World!")
+    files = {"file": fileobj}
 
     request = httpx.Request("POST", url, headers=headers, files=files)
     request.read()
