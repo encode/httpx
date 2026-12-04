@@ -1038,3 +1038,15 @@ def test_response_decode_text_using_explicit_encoding():
     assert response.reason_phrase == "OK"
     assert response.encoding == "cp1252"
     assert response.text == text
+
+
+def test_encoding_with_default_encoding_callable_and_unread_stream():
+    # For a streaming response that has not been read yet, a callable
+    # `default_encoding` cannot be applied, so the fallback is "utf-8".
+    response = httpx.Response(
+        200,
+        content=streaming_body(),
+        default_encoding=lambda content: "utf-16",
+    )
+
+    assert response.encoding == "utf-8"

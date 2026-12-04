@@ -460,3 +460,38 @@ def test_client_decode_text_using_explicit_encoding():
         assert response.reason_phrase == "OK"
         assert response.encoding == "ISO-8859-1"
         assert response.text == text
+
+
+def test_build_request_with_timeout_extension():
+    with httpx.Client() as client:
+        request = client.build_request(
+            "GET",
+            "http://example.org",
+            extensions={"timeout": {"connect": 5.0}},
+        )
+
+    assert request.extensions == {"timeout": {"connect": 5.0}}
+
+
+def test_close_when_already_closed():
+    client = httpx.Client()
+    client.close()
+
+    # Closing an already-closed client is a no-op.
+    client.close()
+
+    assert client.is_closed
+
+
+def test_mounted_none_transport():
+    # Mounts may use `None` to fall back to the default transport for a
+    # given URL pattern. Entering, exiting and closing the client should
+    # skip over these `None` entries.
+    client = httpx.Client(mounts={"custom://": None})
+    with client:
+        pass
+
+    client = httpx.Client(mounts={"custom://": None})
+    client.close()
+
+    assert client.is_closed
