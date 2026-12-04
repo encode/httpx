@@ -35,13 +35,32 @@ def test_get(server):
     [
         pytest.param("invalid://example.org", id="scheme-not-http(s)"),
         pytest.param("://example.org", id="no-scheme"),
-        pytest.param("http://", id="no-host"),
     ],
 )
 def test_get_invalid_url(server, url):
     with httpx.Client() as client:
         with pytest.raises((httpx.UnsupportedProtocol, httpx.LocalProtocolError)):
             client.get(url)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        pytest.param("http://", id="no-host"),
+        pytest.param("https:/google.com", id="scheme-single-slash"),
+        pytest.param("https:///google.com", id="scheme-empty-authority"),
+    ],
+)
+def test_get_url_with_scheme_and_no_host(url):
+    with httpx.Client() as client:
+        with pytest.raises(httpx.InvalidURL):
+            client.get(url)
+
+
+def test_scheme_without_host_is_not_joined_onto_base_url():
+    client = httpx.Client(base_url="https://example.org/sub")
+    with pytest.raises(httpx.InvalidURL):
+        client.build_request("GET", "https:/google.com")
 
 
 def test_build_request(server):
