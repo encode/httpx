@@ -12,6 +12,13 @@ __all__ = ["AsyncBaseTransport", "BaseTransport"]
 
 
 class BaseTransport:
+    """
+    Base class for all synchronous transports.
+
+    To implement a custom transport, subclass `BaseTransport` and override
+    the `.handle_request()` method.
+    """
+
     def __enter__(self: T) -> T:
         return self
 
@@ -63,6 +70,13 @@ class BaseTransport:
 
 
 class AsyncBaseTransport:
+    """
+    Base class for all asynchronous transports.
+
+    To implement a custom transport, subclass `AsyncBaseTransport` and
+    override the `.handle_async_request()` method.
+    """
+
     async def __aenter__(self: A) -> A:
         return self
 

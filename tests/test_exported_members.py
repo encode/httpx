@@ -11,3 +11,24 @@ def test_all_imports_are_exported() -> None:
         ),
         key=str.casefold,
     )
+
+
+def test_public_api_docstrings() -> None:
+    # The transports, streams, and configuration classes that make up the
+    # public API should all include docstrings, so that they are properly
+    # documented in IDE autocompletion and hover help. See issue #3355.
+    members = [
+        httpx.AsyncBaseTransport,
+        httpx.AsyncByteStream,
+        httpx.AsyncHTTPTransport,
+        httpx.BaseTransport,
+        httpx.ByteStream,
+        httpx.DigestAuth,
+        httpx.HTTPTransport,
+        httpx.MockTransport,
+        httpx.Proxy,
+        httpx.SyncByteStream,
+        httpx.create_ssl_context,
+    ]
+    for member in members:
+        assert member.__doc__ and member.__doc__.strip(), member.__name__

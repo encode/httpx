@@ -133,6 +133,45 @@ class ResponseStream(SyncByteStream):
 
 
 class HTTPTransport(BaseTransport):
+    """
+    A synchronous transport that handles sending requests over the network,
+    using a connection pool.
+
+    This is the default transport used by `Client`. It may also be
+    instantiated directly, in order to use any additional configuration
+    that is specific to this transport.
+
+    ```python
+    transport = httpx.HTTPTransport(retries=1)
+    client = httpx.Client(transport=transport)
+    ```
+
+    **Parameters:**
+
+    * **verify** - *(optional)* Either `True` to use an SSL context with the
+    default CA bundle, `False` to disable verification, or an instance of
+    `ssl.SSLContext` to use a custom context.
+    * **cert** - *(optional)* An SSL certificate used by the client when
+    connecting to the server, to provide mutual TLS authentication.
+    * **trust_env** - *(optional)* Enables or disables usage of environment
+    variables for configuration.
+    * **http1** - *(optional)* A boolean indicating if HTTP/1.1 support
+    should be enabled. Defaults to `True`.
+    * **http2** - *(optional)* A boolean indicating if HTTP/2 support
+    should be enabled. Defaults to `False`.
+    * **limits** - *(optional)* The limits configuration to use.
+    * **proxy** - *(optional)* A proxy URL where all the traffic should
+    be routed.
+    * **uds** - *(optional)* A path to a Unix domain socket to use
+    instead of a TCP connection.
+    * **local_address** - *(optional)* A local IP address to use for
+    outgoing connections.
+    * **retries** - *(optional)* The maximum number of times to retry
+    a failed connection attempt.
+    * **socket_options** - *(optional)* Additional socket options
+    to apply to outgoing connections.
+    """
+
     def __init__(
         self,
         verify: ssl.SSLContext | str | bool = True,
@@ -277,6 +316,45 @@ class AsyncResponseStream(AsyncByteStream):
 
 
 class AsyncHTTPTransport(AsyncBaseTransport):
+    """
+    An asynchronous transport that handles sending requests over the network,
+    using a connection pool.
+
+    This is the default transport used by `AsyncClient`. It may also be
+    instantiated directly, in order to use any additional configuration
+    that is specific to this transport.
+
+    ```python
+    transport = httpx.AsyncHTTPTransport(retries=1)
+    client = httpx.AsyncClient(transport=transport)
+    ```
+
+    **Parameters:**
+
+    * **verify** - *(optional)* Either `True` to use an SSL context with the
+    default CA bundle, `False` to disable verification, or an instance of
+    `ssl.SSLContext` to use a custom context.
+    * **cert** - *(optional)* An SSL certificate used by the client when
+    connecting to the server, to provide mutual TLS authentication.
+    * **trust_env** - *(optional)* Enables or disables usage of environment
+    variables for configuration.
+    * **http1** - *(optional)* A boolean indicating if HTTP/1.1 support
+    should be enabled. Defaults to `True`.
+    * **http2** - *(optional)* A boolean indicating if HTTP/2 support
+    should be enabled. Defaults to `False`.
+    * **limits** - *(optional)* The limits configuration to use.
+    * **proxy** - *(optional)* A proxy URL where all the traffic should
+    be routed.
+    * **uds** - *(optional)* A path to a Unix domain socket to use
+    instead of a TCP connection.
+    * **local_address** - *(optional)* A local IP address to use for
+    outgoing connections.
+    * **retries** - *(optional)* The maximum number of times to retry
+    a failed connection attempt.
+    * **socket_options** - *(optional)* Additional socket options
+    to apply to outgoing connections.
+    """
+
     def __init__(
         self,
         verify: ssl.SSLContext | str | bool = True,
