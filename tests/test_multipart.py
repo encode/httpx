@@ -467,3 +467,39 @@ class TestHeaderParamHTML5Formatting:
         files = {"upload": (filename, b"<file content>")}
         request = httpx.Request("GET", "https://www.example.com", files=files)
         assert expected in request.read()
+
+
+def test_multipart_encode_filelike_without_seek() -> None:
+    """
+    File-like objects that don't provide a `seek()` method at all are
+    supported, uploading with 'Transfer-Encoding: chunked'.
+    """
+
+    class ReadOnlyFile:
+        def __init__(self, content: bytes) -> None:
+            self._content = content
+
+        def read(self, *args: typing.Any) -> bytes:
+            content, self._content = self._content, b""
+            return content
+
+    url = "https://www.example.com/"
+    headers = {"Content-Type": "multipart/form-data; boundary=BOUNDARY"}
+    files = {"file": ReadOnlyFile(b"Hello, World!")}
+
+    request = httpx.Request("POST", url, headers=headers, files=files)
+    request.read()
+
+    assert request.headers == {
+        "Host": "www.example.com",
+        "Content-Type": "multipart/form-data; boundary=BOUNDARY",
+        "Transfer-Encoding": "chunked",
+    }
+    assert request.content == (
+        b"--BOUNDARY\r\n"
+        b'Content-Disposition: form-data; name="file"; filename="upload"\r\n'
+        b"Content-Type: application/octet-stream\r\n"
+        b"\r\n"
+        b"Hello, World!\r\n"
+        b"--BOUNDARY--\r\n"
+    )
