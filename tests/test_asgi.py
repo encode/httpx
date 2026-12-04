@@ -222,3 +222,44 @@ async def test_asgi_exc_no_raise():
         response = await client.get("http://www.example.org/")
 
         assert response.status_code == 500
+
+
+async def raise_exc_after_response_start(scope, receive, send):
+    status = 200
+    headers = [(b"content-type", "text/plain")]
+
+    await send({"type": "http.response.start", "status": status, "headers": headers})
+    raise RuntimeError()
+
+
+@pytest.mark.anyio
+async def test_asgi_exc_no_raise_after_response_start():
+    transport = httpx.ASGITransport(
+        app=raise_exc_after_response_start, raise_app_exceptions=False
+    )
+    async with httpx.AsyncClient(transport=transport) as client:
+        response = await client.get("http://www.example.org/")
+
+        assert response.status_code == 200
+        assert response.content == b""
+
+
+@pytest.mark.anyio
+async def test_asgi_ignores_debug_messages():
+    async def app(scope, receive, send):
+        await send({"type": "http.response.debug", "info": {"test": "example"}})
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 200,
+                "headers": [(b"content-type", "text/plain")],
+            }
+        )
+        await send({"type": "http.response.body", "body": b"Hello, World!"})
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport) as client:
+        response = await client.get("http://www.example.org/")
+
+    assert response.status_code == 200
+    assert response.text == "Hello, World!"
