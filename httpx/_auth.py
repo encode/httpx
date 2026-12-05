@@ -235,11 +235,11 @@ class DigestAuth(Auth):
         assert scheme.lower() == "digest"
 
         header_dict: dict[str, str] = {}
-        for field in parse_http_list(fields):
-            key, value = field.strip().split("=", 1)
-            header_dict[key] = unquote(value)
-
         try:
+            for field in parse_http_list(fields):
+                key, value = field.strip().split("=", 1)
+                header_dict[key.lower()] = unquote(value)
+
             realm = header_dict["realm"].encode()
             nonce = header_dict["nonce"].encode()
             algorithm = header_dict.get("algorithm", "MD5")
@@ -248,14 +248,18 @@ class DigestAuth(Auth):
             return _DigestAuthChallenge(
                 realm=realm, nonce=nonce, algorithm=algorithm, opaque=opaque, qop=qop
             )
-        except KeyError as exc:
+        except (KeyError, ValueError) as exc:
             message = "Malformed Digest WWW-Authenticate header"
             raise ProtocolError(message, request=request) from exc
 
     def _build_auth_header(
         self, request: Request, challenge: _DigestAuthChallenge
     ) -> str:
-        hash_func = self._ALGORITHM_TO_HASH_FUNCTION[challenge.algorithm.upper()]
+        try:
+            hash_func = self._ALGORITHM_TO_HASH_FUNCTION[challenge.algorithm.upper()]
+        except KeyError as exc:
+            message = f"Unsupported Digest algorithm: {challenge.algorithm}"
+            raise ProtocolError(message, request=request) from exc
 
         def digest(data: bytes) -> bytes:
             return hash_func(data).hexdigest().encode()
