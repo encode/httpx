@@ -306,3 +306,44 @@ def test_digest_auth_rfc_7616_sha_256(monkeypatch):
     response = httpx.Response(content=b"Hello, world!", status_code=200)
     with pytest.raises(StopIteration):
         flow.send(response)
+
+
+def test_digest_auth_malformed_token_without_equals() -> None:
+    auth = httpx.DigestAuth(username="user", password="secret")
+    request = httpx.Request("GET", "https://example.org/")
+    flow = auth.auth_flow(request)
+    next(flow)
+    response = httpx.Response(
+        status_code=401,
+        headers={"WWW-Authenticate": 'Digest invalid_token, realm="r", nonce="n"'},
+    )
+    with pytest.raises(httpx.ProtocolError):
+        flow.send(response)
+
+
+def test_digest_auth_unsupported_algorithm() -> None:
+    auth = httpx.DigestAuth(username="user", password="secret")
+    request = httpx.Request("GET", "https://example.org/")
+    flow = auth.auth_flow(request)
+    next(flow)
+    response = httpx.Response(
+        status_code=401,
+        headers={
+            "WWW-Authenticate": 'Digest realm="r", nonce="n", algorithm=SHA-512-256'
+        },
+    )
+    with pytest.raises(httpx.ProtocolError):
+        flow.send(response)
+
+
+def test_digest_auth_case_insensitive_params() -> None:
+    auth = httpx.DigestAuth(username="user", password="secret")
+    request = httpx.Request("GET", "https://example.org/")
+    flow = auth.auth_flow(request)
+    next(flow)
+    response = httpx.Response(
+        status_code=401,
+        headers={"WWW-Authenticate": 'Digest Realm="r", Nonce="n"'},
+    )
+    authed_request = flow.send(response)
+    assert authed_request.headers["Authorization"].startswith("Digest ")
