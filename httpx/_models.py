@@ -24,6 +24,7 @@ from ._decoders import (
 from ._exceptions import (
     CookieConflict,
     HTTPStatusError,
+    LocalProtocolError,
     RequestNotRead,
     ResponseNotRead,
     StreamClosed,
@@ -64,22 +65,31 @@ def _is_known_encoding(encoding: str) -> bool:
     return True
 
 
+# Header names and values may not contain CR, LF or NUL.
+# See https://www.rfc-editor.org/rfc/rfc9113#section-8.2.1
+_ILLEGAL_HEADER_CHARS = re.compile(rb"[\x00\r\n]")
+
+
 def _normalize_header_key(key: str | bytes, encoding: str | None = None) -> bytes:
     """
     Coerce str/bytes into a strictly byte-wise HTTP header key.
     """
-    return key if isinstance(key, bytes) else key.encode(encoding or "ascii")
+    key = key if isinstance(key, bytes) else key.encode(encoding or "ascii")
+    if _ILLEGAL_HEADER_CHARS.search(key):
+        raise LocalProtocolError(f"Invalid HTTP header name {key!r}.")
+    return key
 
 
 def _normalize_header_value(value: str | bytes, encoding: str | None = None) -> bytes:
     """
     Coerce str/bytes into a strictly byte-wise HTTP header value.
     """
-    if isinstance(value, bytes):
-        return value
-    if not isinstance(value, str):
+    if not isinstance(value, (str, bytes)):
         raise TypeError(f"Header value must be str or bytes, not {type(value)}")
-    return value.encode(encoding or "ascii")
+    value = value if isinstance(value, bytes) else value.encode(encoding or "ascii")
+    if _ILLEGAL_HEADER_CHARS.search(value):
+        raise LocalProtocolError(f"Invalid HTTP header value {value!r}.")
+    return value
 
 
 def _parse_content_type_charset(content_type: str) -> str | None:
@@ -306,8 +316,8 @@ class Headers(typing.MutableMapping[str, str]):
         Set the header `key` to `value`, removing any duplicate entries.
         Retains insertion order.
         """
-        set_key = key.encode(self._encoding or "utf-8")
-        set_value = value.encode(self._encoding or "utf-8")
+        set_key = _normalize_header_key(key, self._encoding or "utf-8")
+        set_value = _normalize_header_value(value, self._encoding or "utf-8")
         lookup_key = set_key.lower()
 
         found_indexes = [

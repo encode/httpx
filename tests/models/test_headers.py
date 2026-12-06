@@ -63,6 +63,32 @@ def test_copy_headers_init():
     assert headers == headers_copy
 
 
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"X-Forwarded-For": "203.0.113.9\r\nX-Injected: yes"},
+        {"X-Forwarded-For": "203.0.113.9\nX-Injected: yes"},
+        {"X-Forwarded-For": "203.0.113.9\rX-Injected: yes"},
+        {"X-Forwarded-For": "203.0.113.9\x00"},
+        {"X-Forwarded-For\r\nX-Injected": "yes"},
+        {b"x-forwarded-for": b"203.0.113.9\r\nx-injected: yes"},
+        [("x-forwarded-for\r\nx-injected", "yes")],
+    ],
+)
+def test_headers_reject_control_characters(headers):
+    with pytest.raises(httpx.LocalProtocolError):
+        httpx.Headers(headers)
+
+
+def test_headers_setitem_rejects_control_characters():
+    h = httpx.Headers({"a": "123"})
+    with pytest.raises(httpx.LocalProtocolError):
+        h["X-Forwarded-For"] = "203.0.113.9\r\nX-Injected: yes"
+    with pytest.raises(httpx.LocalProtocolError):
+        h["X-Forwarded-For\r\nX-Injected"] = "yes"
+    assert h.raw == [(b"a", b"123")]
+
+
 def test_headers_insert_retains_ordering():
     headers = httpx.Headers({"a": "a", "b": "b", "c": "c"})
     headers["b"] = "123"
