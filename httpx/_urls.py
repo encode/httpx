@@ -423,8 +423,10 @@ class QueryParams(typing.Mapping[str, str]):
     """
 
     def __init__(self, *args: QueryParamTypes | None, **kwargs: typing.Any) -> None:
-        assert len(args) < 2, "Too many arguments."
-        assert not (args and kwargs), "Cannot mix named and unnamed arguments."
+        if len(args) > 1:
+            raise AssertionError("Too many arguments.")
+        if args and kwargs:
+            raise AssertionError("Cannot mix named and unnamed arguments.")
 
         value = args[0] if args else kwargs
 

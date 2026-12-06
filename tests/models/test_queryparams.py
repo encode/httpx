@@ -3,6 +3,16 @@ import pytest
 import httpx
 
 
+def test_queryparams_rejects_extra_positional_arguments():
+    with pytest.raises(AssertionError, match="Too many arguments"):
+        httpx.QueryParams("first=1", "second=2")
+
+
+def test_queryparams_rejects_mixed_arguments():
+    with pytest.raises(AssertionError, match="Cannot mix named and unnamed arguments"):
+        httpx.QueryParams("first=1", second=2)
+
+
 @pytest.mark.parametrize(
     "source",
     [
