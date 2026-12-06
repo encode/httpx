@@ -495,7 +495,7 @@ class Request:
 
     def __repr__(self) -> str:
         class_name = self.__class__.__name__
-        url = str(self.url)
+        url = self.url._redacted
         return f"<{class_name}({self.method!r}, {url!r})>"
 
     def __getstate__(self) -> dict[str, typing.Any]:
@@ -807,13 +807,13 @@ class Response:
 
         if self.has_redirect_location:
             message = (
-                "{error_type} '{0.status_code} {0.reason_phrase}' for url '{0.url}'\n"
+                "{error_type} '{0.status_code} {0.reason_phrase}' for url '{url}'\n"
                 "Redirect location: '{0.headers[location]}'\n"
                 "For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/{0.status_code}"
             )
         else:
             message = (
-                "{error_type} '{0.status_code} {0.reason_phrase}' for url '{0.url}'\n"
+                "{error_type} '{0.status_code} {0.reason_phrase}' for url '{url}'\n"
                 "For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/{0.status_code}"
             )
 
@@ -825,7 +825,7 @@ class Response:
             5: "Server error",
         }
         error_type = error_types.get(status_class, "Invalid status code")
-        message = message.format(self, error_type=error_type)
+        message = message.format(self, error_type=error_type, url=self.url._redacted)
         raise HTTPStatusError(message, request=request, response=self)
 
     def json(self, **kwargs: typing.Any) -> typing.Any:

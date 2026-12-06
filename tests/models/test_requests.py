@@ -11,6 +11,11 @@ def test_request_repr():
     assert repr(request) == "<Request('GET', 'http://example.org')>"
 
 
+def test_request_repr_hidden_password():
+    request = httpx.Request("GET", "http://user:password@example.org")
+    assert repr(request) == "<Request('GET', 'http://user:[secure]@example.org')>"
+
+
 def test_no_content():
     request = httpx.Request("GET", "http://example.org")
     assert "Content-Length" not in request.headers

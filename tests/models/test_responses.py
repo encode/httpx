@@ -146,6 +146,17 @@ def test_raise_for_status():
         response.raise_for_status()
 
 
+def test_raise_for_status_hidden_password():
+    request = httpx.Request("GET", "https://user:password@example.org")
+    response = httpx.Response(403, request=request)
+    with pytest.raises(httpx.HTTPStatusError) as exc_info:
+        response.raise_for_status()
+    assert str(exc_info.value) == (
+        "Client error '403 Forbidden' for url 'https://user:[secure]@example.org'\n"
+        "For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/403"
+    )
+
+
 def test_response_repr():
     response = httpx.Response(
         200,
