@@ -35,6 +35,28 @@ async def test_get_invalid_url(server, url):
             await client.get(url)
 
 
+@pytest.mark.parametrize(
+    "url",
+    [
+        pytest.param("http://", id="no-host"),
+        pytest.param("https:/google.com", id="scheme-single-slash"),
+        pytest.param("https:///google.com", id="scheme-empty-authority"),
+    ],
+)
+@pytest.mark.anyio
+async def test_get_url_with_scheme_and_no_host(url):
+    async with httpx.AsyncClient() as client:
+        with pytest.raises(httpx.InvalidURL):
+            await client.get(url)
+
+
+@pytest.mark.anyio
+async def test_scheme_without_host_is_not_joined_onto_base_url():
+    async with httpx.AsyncClient(base_url="https://example.org/sub") as client:
+        with pytest.raises(httpx.InvalidURL):
+            client.build_request("GET", "https:/google.com")
+
+
 @pytest.mark.anyio
 async def test_build_request(server):
     url = server.url.copy_with(path="/echo_headers")
