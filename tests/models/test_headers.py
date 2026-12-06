@@ -34,6 +34,55 @@ def test_headers():
     assert repr(h) == "Headers({'a': '123', 'b': '789'})"
 
 
+@pytest.mark.parametrize("other", [123, object()])
+def test_headers_equality_with_non_iterable(other):
+    assert (httpx.Headers() == other) is False
+
+
+@pytest.mark.parametrize(
+    "headers, other, expected",
+    [
+        ({}, {}, True),
+        ({"X-Foo": "bar"}, {"x-foo": "bar"}, True),
+        ({"X-Foo": "bar"}, {"x-foo": "baz"}, False),
+    ],
+)
+def test_headers_equality_with_dict(headers, other, expected):
+    assert (httpx.Headers(headers) == other) is expected
+
+
+@pytest.mark.parametrize("key", ["x-foo", "X-Foo", b"x-foo", b"X-Foo"])
+def test_headers_contains_key(key):
+    h = httpx.Headers({b"X-Foo": b"bar"})
+    assert key in h
+    assert key not in httpx.Headers()
+
+
+@pytest.mark.parametrize("key", ["x-foo", "X-Foo", b"x-foo", b"X-Foo"])
+def test_headers_getitem_key(key):
+    h = httpx.Headers({b"X-Foo": b"bar"})
+    assert h[key] == "bar"
+    with pytest.raises(KeyError):
+        httpx.Headers()[key]
+
+
+@pytest.mark.parametrize("key", ["x-foo", "X-Foo", b"x-foo", b"X-Foo"])
+def test_headers_get_key(key):
+    h = httpx.Headers({b"X-Foo": b"bar"})
+    assert h.get(key) == "bar"
+    assert httpx.Headers().get(key) is None
+    assert httpx.Headers().get(key, "default") == "default"
+
+
+@pytest.mark.parametrize("key", ["x-foo", "X-Foo", b"x-foo", b"X-Foo"])
+def test_headers_delete_key(key):
+    h = httpx.Headers([(b"X-Foo", b"bar"), (b"x-foo", b"baz")])
+    del h[key]
+    assert h.raw == []
+    with pytest.raises(KeyError):
+        del h[key]
+
+
 def test_header_mutations():
     h = httpx.Headers()
     assert dict(h) == {}
