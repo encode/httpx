@@ -65,6 +65,22 @@ def test_logging_request(server, caplog):
     ]
 
 
+def test_logging_request_hidden_password(server, caplog):
+    caplog.set_level(logging.INFO)
+    url = server.url.copy_with(username="user", password="password")
+    with httpx.Client() as client:
+        response = client.get(url)
+        assert response.status_code == 200
+
+    assert caplog.record_tuples == [
+        (
+            "httpx",
+            logging.INFO,
+            'HTTP Request: GET http://user:[secure]@127.0.0.1:8000/ "HTTP/1.1 200 OK"',
+        )
+    ]
+
+
 def test_logging_redirect_chain(server, caplog):
     caplog.set_level(logging.INFO)
     with httpx.Client(follow_redirects=True) as client:

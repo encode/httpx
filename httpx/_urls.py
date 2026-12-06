@@ -375,6 +375,16 @@ class URL:
         return str(self._uri_reference)
 
     def __repr__(self) -> str:
+        return f"{self.__class__.__name__}({self._redacted!r})"
+
+    @property
+    def _redacted(self) -> str:
+        """
+        The URL as a string, with any password component masked.
+
+        Used for `repr()`, logging, and error messages, so that credentials
+        included in the URL are not written out in plain text.
+        """
         scheme, userinfo, host, port, path, query, fragment = self._uri_reference
 
         if ":" in userinfo:
@@ -388,7 +398,7 @@ class URL:
                 f":{port}" if port is not None else "",
             ]
         )
-        url = "".join(
+        return "".join(
             [
                 f"{self.scheme}:" if scheme else "",
                 f"//{authority}" if authority else "",
@@ -397,8 +407,6 @@ class URL:
                 f"#{fragment}" if fragment is not None else "",
             ]
         )
-
-        return f"{self.__class__.__name__}({url!r})"
 
     @property
     def raw(self) -> tuple[bytes, bytes, int, bytes]:  # pragma: nocover

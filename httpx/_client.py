@@ -1025,7 +1025,7 @@ class Client(BaseClient):
         logger.info(
             'HTTP Request: %s %s "%s %d %s"',
             request.method,
-            request.url,
+            request.url._redacted,
             response.http_version,
             response.status_code,
             response.reason_phrase,
@@ -1740,7 +1740,7 @@ class AsyncClient(BaseClient):
         logger.info(
             'HTTP Request: %s %s "%s %d %s"',
             request.method,
-            request.url,
+            request.url._redacted,
             response.http_version,
             response.status_code,
             response.reason_phrase,
