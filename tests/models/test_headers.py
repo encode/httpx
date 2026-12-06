@@ -34,6 +34,23 @@ def test_headers():
     assert repr(h) == "Headers({'a': '123', 'b': '789'})"
 
 
+@pytest.mark.parametrize("other", [123, object()])
+def test_headers_equality_with_non_iterable(other):
+    assert (httpx.Headers() == other) is False
+
+
+@pytest.mark.parametrize(
+    "headers, other, expected",
+    [
+        ({}, {}, True),
+        ({"X-Foo": "bar"}, {"x-foo": "bar"}, True),
+        ({"X-Foo": "bar"}, {"x-foo": "baz"}, False),
+    ],
+)
+def test_headers_equality_with_dict(headers, other, expected):
+    assert (httpx.Headers(headers) == other) is expected
+
+
 @pytest.mark.parametrize("key", ["x-foo", "X-Foo", b"x-foo", b"X-Foo"])
 def test_headers_contains_key(key):
     h = httpx.Headers({b"X-Foo": b"bar"})
