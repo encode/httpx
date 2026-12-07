@@ -419,11 +419,11 @@ class BaseClient:
             # Nothing to merge in: use the client cookies as they are,
             # rather than copying the whole jar on every request.
             return self.cookies
-            if not self.cookies:
+        if not self.cookies:
             return cookies
-            merged_cookies = Cookies(self.cookies)
-            merged_cookies.update(cookies)
-            return merged_cookies
+        merged_cookies = Cookies(self.cookies)
+        merged_cookies.update(cookies)
+        return merged_cookies
 
     def _merge_headers(self, headers: HeaderTypes | None = None) -> HeaderTypes | None:
         """
