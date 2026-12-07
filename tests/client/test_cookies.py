@@ -166,3 +166,40 @@ def test_cookie_persistence() -> None:
     response = client.get("http://example.org/echo_cookies")
     assert response.status_code == 200
     assert response.json() == {"cookies": "example-name=example-value"}
+
+
+def test_merge_cookies_without_request_cookies_reuses_client_cookies() -> None:
+    """
+    Regression test for https://github.com/encode/httpx/issues/2875
+
+    Merging cookies used to copy the client's entire cookie jar on
+    every request, even when there were no per-request cookies to
+    merge in, making request setup scale with the number of cookies.
+    """
+    client = httpx.Client(cookies={"a": "1", "b": "2"})
+
+    assert client._merge_cookies() is client.cookies
+    assert client._merge_cookies(None) is client.cookies
+
+    request = client.build_request("GET", "http://example.org/")
+    assert request.headers["cookie"] == "a=1; b=2"
+
+
+def test_merge_cookies_without_client_cookies_reuses_request_cookies() -> None:
+    client = httpx.Client()
+    cookies = httpx.Cookies({"a": "1"})
+
+    assert client._merge_cookies(cookies) is cookies
+
+
+def test_merge_cookies_still_merges_client_and_request_cookies() -> None:
+    client = httpx.Client(cookies={"a": "1", "b": "2"})
+
+    request = client.build_request(
+        "GET", "http://example.org/", cookies={"b": "override", "c": "3"}
+    )
+
+    assert request.headers["cookie"] == "a=1; b=override; c=3"
+    # The client's own cookies are unchanged by the merge.
+    assert client.cookies["b"] == "2"
+    assert "c" not in client.cookies

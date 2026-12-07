@@ -401,7 +401,11 @@ class Request:
         self.extensions = {} if extensions is None else dict(extensions)
 
         if cookies:
-            Cookies(cookies).set_cookie_header(self)
+            # Use a `Cookies` instance as it is, rather than copying
+            # the whole jar just to read the header values from it.
+            if not isinstance(cookies, Cookies):
+                cookies = Cookies(cookies)
+            cookies.set_cookie_header(self)
 
         if stream is None:
             content_type: str | None = self.headers.get("content-type")
