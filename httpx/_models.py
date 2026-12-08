@@ -923,8 +923,12 @@ class Response:
             for chunk in chunker.flush():
                 yield chunk
 
-    def iter_lines(self) -> typing.Iterator[str]:
-        decoder = LineDecoder()
+    def iter_lines(self, max_line_length: int | None = None) -> typing.Iterator[str]:
+        """
+        A str-iterator over the lines of the decoded response content.
+        With a `max_line_length`, a longer line raises a `DecodingError`.
+        """
+        decoder = LineDecoder(max_line_length=max_line_length)
         with request_context(request=self._request):
             for text in self.iter_text():
                 for line in decoder.decode(text):
@@ -1025,8 +1029,14 @@ class Response:
             for chunk in chunker.flush():
                 yield chunk
 
-    async def aiter_lines(self) -> typing.AsyncIterator[str]:
-        decoder = LineDecoder()
+    async def aiter_lines(
+        self, max_line_length: int | None = None
+    ) -> typing.AsyncIterator[str]:
+        """
+        A str-iterator over the lines of the decoded response content.
+        With a `max_line_length`, a longer line raises a `DecodingError`.
+        """
+        decoder = LineDecoder(max_line_length=max_line_length)
         with request_context(request=self._request):
             async for text in self.aiter_text():
                 for line in decoder.decode(text):

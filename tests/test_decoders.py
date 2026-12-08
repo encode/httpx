@@ -9,6 +9,7 @@ import pytest
 import zstandard as zstd
 
 import httpx
+from httpx._decoders import LineDecoder
 
 
 def test_deflate():
@@ -341,6 +342,90 @@ def test_line_decoder_crnl():
     # Issue #1033
     response = httpx.Response(200, content=[b"", b"12345\r\n", b"foo bar baz\r\n"])
     assert list(response.iter_lines()) == ["12345", "foo bar baz"]
+
+
+def decode_lines(chunks: list[str], max_line_length: int | None) -> list[str]:
+    decoder = LineDecoder(max_line_length=max_line_length)
+    lines: list[str] = []
+    for chunk in chunks:
+        lines += decoder.decode(chunk)
+    return lines + decoder.flush()
+
+
+@pytest.mark.parametrize(
+    "chunks",
+    [
+        ["abc\n"],
+        ["abc"],
+        ["ab", "c\n"],
+        ["abc\r", "\n"],
+        ["abc\r", "def\n"],
+        ["abc\r", "def"],
+        ["abc\n", "def\r\n", "\r"],
+        ["a", "b", "c", "\r", "\n", "d", "e", "f"],
+    ],
+)
+def test_line_decoder_max_line_length(chunks: list[str]) -> None:
+    expected = "".join(chunks).splitlines()
+    assert decode_lines(chunks, max_line_length=3) == expected
+
+
+def test_line_decoder_max_line_length_single_cr() -> None:
+    assert decode_lines(["\r"], max_line_length=1) == [""]
+    assert decode_lines(["\r", "\r"], max_line_length=1) == ["", ""]
+
+
+@pytest.mark.parametrize(
+    ["chunks", "expected"],
+    [
+        pytest.param(["abcd"], [], id="unterminated"),
+        pytest.param(["abcd\r"], [], id="trailing-cr"),
+        pytest.param(["ab", "cd"], [], id="continuation"),
+        pytest.param(["abc", "d\r"], [], id="continuation-with-trailing-cr"),
+        pytest.param(["ab", "cd\n"], [], id="first-line-with-buffer"),
+        pytest.param(["a\nbcde\nf"], ["a"], id="middle-line"),
+        pytest.param(["abc\ndefg\n"], ["abc"], id="last-line"),
+        pytest.param(["abc\ndefg"], ["abc"], id="trailing-segment"),
+        pytest.param(["abc\r", "defg"], ["abc"], id="after-cr"),
+        pytest.param(["abc\r", "\nabcd"], ["abc"], id="after-crlf"),
+    ],
+)
+def test_line_decoder_max_line_length_exceeded(
+    chunks: list[str], expected: list[str]
+) -> None:
+    decoder = LineDecoder(max_line_length=3)
+    # Only the last chunk takes a line past the limit.
+    lines = [line for chunk in chunks[:-1] for line in decoder.decode(chunk)]
+    with pytest.raises(httpx.DecodingError, match="Line exceeds maximum length of 3"):
+        for line in decoder.decode(chunks[-1]):
+            lines.append(line)
+    assert lines == expected
+
+
+@pytest.mark.parametrize(
+    "newline", [*"\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029", "\r\n"]
+)
+def test_line_decoder_max_line_length_matches_splitlines(newline: str) -> None:
+    text = f"ab{newline}\u00e9\u00e9\u00e9{newline}{newline}\u00fc"
+    expected = text.splitlines()
+    splits = [[text[:i], text[i:]] for i in range(1, len(text))] + [list(text)]
+    for chunks in splits:
+        assert decode_lines(chunks, max_line_length=3) == expected
+
+        # However the text is chunked, the lines before a long one come first.
+        decoder = LineDecoder(max_line_length=2)
+        lines = []
+        with pytest.raises(httpx.DecodingError):
+            for chunk in chunks:
+                for line in decoder.decode(chunk):
+                    lines.append(line)
+        assert lines == ["ab"]
+
+
+@pytest.mark.parametrize("max_line_length", [0, -1])
+def test_line_decoder_invalid_max_line_length(max_line_length: int) -> None:
+    with pytest.raises(ValueError, match="max_line_length must be greater than 0"):
+        LineDecoder(max_line_length=max_line_length)
 
 
 def test_invalid_content_encoding_header():

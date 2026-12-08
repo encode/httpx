@@ -681,6 +681,97 @@ async def test_aiter_lines():
     assert content == ["Hello,", "world!"]
 
 
+def test_iter_lines_with_max_line_length():
+    response = httpx.Response(200, content=[b"abc\r", b"\ndef\n", b"ghi"])
+    lines = list(response.iter_lines(max_line_length=3))
+    assert lines == ["abc", "def", "ghi"]
+
+
+def test_iter_lines_without_max_line_length():
+    response = httpx.Response(200, content=[b"a" * 65536] * 16)
+    assert list(response.iter_lines()) == ["a" * 2**20]
+
+
+EXCEEDED_CHUNKS = [
+    # Each case has chunks after the one that takes a line past the limit.
+    ([b"abcd", b"\n", b"e\n"], [], 1),
+    ([b"ab", b"cd", b"\n"], [], 2),
+    ([b"abc\ndefg", b"\n", b"h\n"], ["abc"], 1),
+    ([b"abc\ndefg\n", b"h\n"], ["abc"], 1),
+    ([b"abc\r", b"defg", b"\n"], ["abc"], 2),
+]
+
+
+@pytest.mark.parametrize(["chunks", "expected", "chunks_read"], EXCEEDED_CHUNKS)
+def test_iter_lines_with_max_line_length_exceeded(chunks, expected, chunks_read):
+    read = 0
+
+    def body() -> typing.Iterator[bytes]:
+        nonlocal read
+        for chunk in chunks:
+            read += 1
+            yield chunk
+
+    request = httpx.Request("GET", "https://example.org")
+    response = httpx.Response(200, content=body(), request=request)
+    lines = []
+    with pytest.raises(httpx.DecodingError) as exc_info:
+        for line in response.iter_lines(max_line_length=3):
+            lines.append(line)
+    assert lines == expected
+    assert str(exc_info.value) == "Line exceeds maximum length of 3"
+    assert exc_info.value.request is request
+    assert read == chunks_read
+
+
+def test_iter_lines_returns_lines_before_a_long_line():
+    response = httpx.Response(200, content=[b"abc\ndefg"])
+    lines = response.iter_lines(max_line_length=3)
+    assert next(lines) == "abc"
+    with pytest.raises(httpx.DecodingError):
+        next(lines)
+
+
+def test_iter_lines_with_invalid_max_line_length():
+    response = httpx.Response(200, content=b"abc")
+    with pytest.raises(ValueError, match="max_line_length must be greater than 0"):
+        list(response.iter_lines(max_line_length=0))
+
+
+@pytest.mark.anyio
+async def test_aiter_lines_with_max_line_length():
+    async def body() -> typing.AsyncIterator[bytes]:
+        for chunk in [b"abc\r", b"\ndef\n", b"ghi"]:
+            yield chunk
+
+    response = httpx.Response(200, content=body())
+    lines = [line async for line in response.aiter_lines(max_line_length=3)]
+    assert lines == ["abc", "def", "ghi"]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(["chunks", "expected", "chunks_read"], EXCEEDED_CHUNKS)
+async def test_aiter_lines_with_max_line_length_exceeded(chunks, expected, chunks_read):
+    read = 0
+
+    async def body() -> typing.AsyncIterator[bytes]:
+        nonlocal read
+        for chunk in chunks:
+            read += 1
+            yield chunk
+
+    request = httpx.Request("GET", "https://example.org")
+    response = httpx.Response(200, content=body(), request=request)
+    lines = []
+    with pytest.raises(httpx.DecodingError) as exc_info:
+        async for line in response.aiter_lines(max_line_length=3):
+            lines.append(line)
+    assert lines == expected
+    assert str(exc_info.value) == "Line exceeds maximum length of 3"
+    assert exc_info.value.request is request
+    assert read == chunks_read
+
+
 def test_sync_streaming_response():
     response = httpx.Response(
         200,
