@@ -448,6 +448,17 @@ The `history` property of the response can be used to inspect any followed redir
 It contains a list of any redirect responses that were followed, in the order
 in which they were made.
 
+HTTPX closes the redirect responses that it follows without decoding their
+bodies, so `.content` and `.text` raise `httpx.ResponseNotRead` on them, unless
+a [response event hook](advanced/event-hooks.md) read the body first.
+
+```pycon
+>>> r.history[0].content
+Traceback (most recent call last):
+  ...
+httpx.ResponseNotRead: Attempted to access streaming response content, without having called `read()`.
+```
+
 ## Timeouts
 
 HTTPX defaults to including reasonable timeouts for all network operations,
