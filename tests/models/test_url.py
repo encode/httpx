@@ -140,6 +140,12 @@ def test_path_query_fragment(url, raw_path, path, query, fragment):
     assert url.fragment == fragment
 
 
+def test_pipe_character_in_path_is_percent_encoded():
+    url = httpx.URL("https://example.com/|")
+    assert url.raw_path == b"/%7C"
+    assert url.path == "/|"
+
+
 def test_url_query_encoding():
     url = httpx.URL("https://www.example.com/?a=b c&d=e/f")
     assert url.raw_path == b"/?a=b%20c&d=e/f"
