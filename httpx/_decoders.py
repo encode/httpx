@@ -324,13 +324,20 @@ class LineDecoder:
 
     Has the same behaviour as the stdllib splitlines,
     but handling the input iteratively.
+
+    With a `max_line_length`, a `DecodingError` is raised as soon as a line
+    grows past that many characters, so the buffer stays bounded.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, max_line_length: int | None = None) -> None:
+        if max_line_length is not None and max_line_length <= 0:
+            raise ValueError("max_line_length must be greater than 0")
+        self.max_line_length = max_line_length
         self.buffer: list[str] = []
+        self.buffer_length = 0
         self.trailing_cr: bool = False
 
-    def decode(self, text: str) -> list[str]:
+    def decode(self, text: str) -> typing.Iterable[str]:
         # See https://docs.python.org/3/library/stdtypes.html#str.splitlines
         NEWLINE_CHARS = "\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"
 
@@ -352,21 +359,45 @@ class LineDecoder:
 
         if len(lines) == 1 and not trailing_newline:
             # No new lines, buffer the input and continue.
+            self._check_line_length(self.buffer_length + len(lines[0]))
             self.buffer.append(lines[0])
+            self.buffer_length += len(lines[0])
             return []
 
         if self.buffer:
             # Include any existing buffer in the first portion of the
             # splitlines result.
-            lines = ["".join(self.buffer) + lines[0]] + lines[1:]
+            self._check_line_length(self.buffer_length + len(lines[0]))
+            lines[0] = "".join(self.buffer) + lines[0]
             self.buffer = []
+            self.buffer_length = 0
+
+        if self.max_line_length is not None and (
+            max(map(len, lines)) > self.max_line_length
+        ):
+            # This includes any unterminated last segment.
+            return self._lines_until_too_long(lines)
 
         if not trailing_newline:
             # If the last segment of splitlines is not newline terminated,
             # then drop it from our output and start a new buffer.
             self.buffer = [lines.pop()]
+            self.buffer_length = len(self.buffer[0])
 
         return lines
+
+    def _lines_until_too_long(self, lines: list[str]) -> typing.Iterator[str]:
+        # Yield the lines before the long one, so that it raises at the same
+        # point however the text was chunked.
+        for line in lines:
+            self._check_line_length(len(line))
+            yield line
+
+    def _check_line_length(self, length: int) -> None:
+        if self.max_line_length is not None and length > self.max_line_length:
+            raise DecodingError(
+                f"Line exceeds maximum length of {self.max_line_length}"
+            )
 
     def flush(self) -> list[str]:
         if not self.buffer and not self.trailing_cr:
@@ -374,6 +405,7 @@ class LineDecoder:
 
         lines = ["".join(self.buffer)]
         self.buffer = []
+        self.buffer_length = 0
         self.trailing_cr = False
         return lines
 
