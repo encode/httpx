@@ -91,9 +91,10 @@ def _same_origin(url: URL, other: URL) -> bool:
     )
 
 
-# Streaming requests close the redirect and authentication challenge responses
-# that they follow without decoding them, as a small compressed body can decode
-# into a lot of data. Reading up to this many raw bytes first lets us reuse the
+# We close the redirect responses that we follow without decoding them, as a
+# small compressed body can decode into a lot of data. Streaming requests do the
+# same with the authentication challenges that they follow. We read the raw body
+# first, and stop once we're past this many bytes, so that we can reuse the
 # connection after a small body.
 _MAX_DRAIN_BYTES = 64 * 1024
 
@@ -988,7 +989,6 @@ class Client(BaseClient):
                     request,
                     follow_redirects=follow_redirects,
                     history=history,
-                    stream=stream,
                 )
                 try:
                     try:
@@ -1015,7 +1015,6 @@ class Client(BaseClient):
         request: Request,
         follow_redirects: bool,
         history: list[Response],
-        stream: bool = False,
     ) -> Response:
         while True:
             if len(history) > self.max_redirects:
@@ -1039,10 +1038,7 @@ class Client(BaseClient):
                 history = history + [response]
 
                 if follow_redirects:
-                    if stream:
-                        _discard_response(response)
-                    else:
-                        response.read()
+                    _discard_response(response)
                 else:
                     response.next_request = request
                     return response
@@ -1713,7 +1709,6 @@ class AsyncClient(BaseClient):
                     request,
                     follow_redirects=follow_redirects,
                     history=history,
-                    stream=stream,
                 )
                 try:
                     try:
@@ -1740,7 +1735,6 @@ class AsyncClient(BaseClient):
         request: Request,
         follow_redirects: bool,
         history: list[Response],
-        stream: bool = False,
     ) -> Response:
         while True:
             if len(history) > self.max_redirects:
@@ -1765,10 +1759,7 @@ class AsyncClient(BaseClient):
                 history = history + [response]
 
                 if follow_redirects:
-                    if stream:
-                        await _adiscard_response(response)
-                    else:
-                        await response.aread()
+                    await _adiscard_response(response)
                 else:
                     response.next_request = request
                     return response
