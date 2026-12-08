@@ -91,6 +91,49 @@ def _same_origin(url: URL, other: URL) -> bool:
     )
 
 
+# Streaming requests close the redirect and authentication challenge responses
+# that they follow without decoding them, as a small compressed body can decode
+# into a lot of data. Reading up to this many raw bytes first lets us reuse the
+# connection after a small body.
+_MAX_DRAIN_BYTES = 64 * 1024
+
+
+def _discard_response(response: Response) -> None:
+    """
+    Close a response without decoding its content.
+    """
+    try:
+        if not response.is_stream_consumed and not response.is_closed:
+            drained = 0
+            for chunk in response.iter_raw():
+                drained += len(chunk)
+                if drained > _MAX_DRAIN_BYTES:
+                    break
+    finally:
+        response.close()
+
+
+async def _adiscard_response(response: Response) -> None:
+    """
+    Close a response without decoding its content.
+    """
+    try:
+        if not response.is_stream_consumed and not response.is_closed:
+            drained = 0
+            chunks = typing.cast(
+                typing.AsyncGenerator[bytes, None], response.aiter_raw()
+            )
+            try:
+                async for chunk in chunks:
+                    drained += len(chunk)
+                    if drained > _MAX_DRAIN_BYTES:
+                        break
+            finally:
+                await chunks.aclose()
+    finally:
+        await response.aclose()
+
+
 class UseClientDefault:
     """
     For some parameters such as `auth=...` and `timeout=...` we need to be able
@@ -916,6 +959,7 @@ class Client(BaseClient):
             auth=auth,
             follow_redirects=follow_redirects,
             history=[],
+            stream=stream,
         )
         try:
             if not stream:
@@ -933,6 +977,7 @@ class Client(BaseClient):
         auth: Auth,
         follow_redirects: bool,
         history: list[Response],
+        stream: bool = False,
     ) -> Response:
         auth_flow = auth.sync_auth_flow(request)
         try:
@@ -943,6 +988,7 @@ class Client(BaseClient):
                     request,
                     follow_redirects=follow_redirects,
                     history=history,
+                    stream=stream,
                 )
                 try:
                     try:
@@ -951,7 +997,10 @@ class Client(BaseClient):
                         return response
 
                     response.history = list(history)
-                    response.read()
+                    if stream:
+                        _discard_response(response)
+                    else:
+                        response.read()
                     request = next_request
                     history.append(response)
 
@@ -966,6 +1015,7 @@ class Client(BaseClient):
         request: Request,
         follow_redirects: bool,
         history: list[Response],
+        stream: bool = False,
     ) -> Response:
         while True:
             if len(history) > self.max_redirects:
@@ -989,7 +1039,10 @@ class Client(BaseClient):
                 history = history + [response]
 
                 if follow_redirects:
-                    response.read()
+                    if stream:
+                        _discard_response(response)
+                    else:
+                        response.read()
                 else:
                     response.next_request = request
                     return response
@@ -1631,6 +1684,7 @@ class AsyncClient(BaseClient):
             auth=auth,
             follow_redirects=follow_redirects,
             history=[],
+            stream=stream,
         )
         try:
             if not stream:
@@ -1648,6 +1702,7 @@ class AsyncClient(BaseClient):
         auth: Auth,
         follow_redirects: bool,
         history: list[Response],
+        stream: bool = False,
     ) -> Response:
         auth_flow = auth.async_auth_flow(request)
         try:
@@ -1658,6 +1713,7 @@ class AsyncClient(BaseClient):
                     request,
                     follow_redirects=follow_redirects,
                     history=history,
+                    stream=stream,
                 )
                 try:
                     try:
@@ -1666,7 +1722,10 @@ class AsyncClient(BaseClient):
                         return response
 
                     response.history = list(history)
-                    await response.aread()
+                    if stream:
+                        await _adiscard_response(response)
+                    else:
+                        await response.aread()
                     request = next_request
                     history.append(response)
 
@@ -1681,6 +1740,7 @@ class AsyncClient(BaseClient):
         request: Request,
         follow_redirects: bool,
         history: list[Response],
+        stream: bool = False,
     ) -> Response:
         while True:
             if len(history) > self.max_redirects:
@@ -1705,7 +1765,10 @@ class AsyncClient(BaseClient):
                 history = history + [response]
 
                 if follow_redirects:
-                    await response.aread()
+                    if stream:
+                        await _adiscard_response(response)
+                    else:
+                        await response.aread()
                 else:
                     response.next_request = request
                     return response
