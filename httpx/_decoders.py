@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import codecs
 import io
+import sys
 import typing
 import zlib
 
@@ -33,9 +34,12 @@ if brotli is not None and not hasattr(brotli.Decompressor, "can_accept_more_data
 
 # Zstandard support is optional
 try:
-    import zstandard
+    if sys.version_info >= (3, 14):
+        from compression import zstd  # pragma: no cover
+    else:
+        from backports import zstd  # pragma: no cover
 except ImportError:  # pragma: no cover
-    zstandard = None  # type: ignore
+    zstd = None  # type: ignore
 
 
 # Each decompression step outputs about this many bytes at most, so that a small
@@ -195,43 +199,51 @@ class ZStandardDecoder(ContentDecoder):
     """
     Handle 'zstd' RFC 8878 decoding.
 
-    Requires `pip install zstandard`.
+    Uses `compression.zstd` on Python 3.14+, and requires
+    `pip install backports.zstd` on earlier versions.
     Can be installed as a dependency of httpx using `pip install httpx[zstd]`.
     """
 
     # inspired by the ZstdDecoder implementation in urllib3
     def __init__(self) -> None:
-        if zstandard is None:  # pragma: no cover
+        if zstd is None:  # pragma: no cover
             raise ImportError(
-                "Using 'ZStandardDecoder', ..."
+                "Using 'ZStandardDecoder', but neither the 'compression.zstd' module "
+                "nor the 'backports.zstd' package is available. "
                 "Make sure to install httpx using `pip install httpx[zstd]`."
             ) from None
 
-        self.decompressor = zstandard.ZstdDecompressor().decompressobj()
-        self.seen_data = False
+        self.decompressor = zstd.ZstdDecompressor()
+        self.at_valid_eof = True
 
     def decode(self, data: bytes) -> typing.Iterator[bytes]:
-        assert zstandard is not None
-        self.seen_data = True
-        output = io.BytesIO()
-        try:
-            output.write(self.decompressor.decompress(data))
-            while self.decompressor.eof and self.decompressor.unused_data:
-                unused_data = self.decompressor.unused_data
-                self.decompressor = zstandard.ZstdDecompressor().decompressobj()
-                output.write(self.decompressor.decompress(unused_data))
-        except zstandard.ZstdError as exc:
-            raise DecodingError(str(exc)) from exc
-        # The zstandard package can't bound the output of a decompression step.
-        yield output.getvalue()
+        if not data:
+            return
+        self.at_valid_eof = False
+        while data or not self.decompressor.needs_input:
+            try:
+                output = self.decompressor.decompress(
+                    data, max_length=DECOMPRESSION_CHUNK_SIZE
+                )
+            except zstd.ZstdError as exc:
+                raise DecodingError(str(exc)) from exc
+            if output:
+                yield output
+            if self.decompressor.eof:
+                # A decompressor stops at the end of a frame, and a response may
+                # hold several, so a new one decodes whatever follows.
+                data = self.decompressor.unused_data
+                self.decompressor = zstd.ZstdDecompressor()
+                if not data:
+                    self.at_valid_eof = True
+                    return
+            else:
+                data = b""
 
     def flush(self) -> bytes:
-        if not self.seen_data:
-            return b""
-        ret = self.decompressor.flush()  # note: this is a no-op
-        if not self.decompressor.eof:
-            raise DecodingError("Zstandard data is incomplete")  # pragma: no cover
-        return bytes(ret)
+        if not self.at_valid_eof:
+            raise DecodingError("Zstandard data is incomplete")
+        return b""
 
 
 class MultiDecoder(ContentDecoder):
@@ -430,5 +442,5 @@ SUPPORTED_DECODERS = {
 
 if brotli is None:
     SUPPORTED_DECODERS.pop("br")  # pragma: no cover
-if zstandard is None:
+if zstd is None:
     SUPPORTED_DECODERS.pop("zstd")  # pragma: no cover
