@@ -1,3 +1,5 @@
+import datetime
+import gzip
 import typing
 
 import pytest
@@ -445,3 +447,197 @@ async def test_async_invalid_redirect():
             await client.get(
                 "http://example.org/invalid_redirect", follow_redirects=True
             )
+
+
+class StreamingBody(httpx.SyncByteStream, httpx.AsyncByteStream):
+    """
+    A response body that a sync or an async client has to stream.
+    """
+
+    def __init__(self, *chunks: bytes) -> None:
+        self.chunks = chunks
+
+    def __iter__(self) -> typing.Iterator[bytes]:
+        yield from self.chunks
+
+    async def __aiter__(self) -> typing.AsyncIterator[bytes]:
+        for chunk in self.chunks:
+            yield chunk
+
+
+def redirect_with_body(
+    *chunks: bytes, content_encoding: str = "gzip"
+) -> typing.Callable[[httpx.Request], httpx.Response]:
+    """
+    Returns a mock app that redirects from '/redirect' to '/', sending the
+    redirect response with a streaming body.
+    """
+
+    def app(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/redirect":
+            headers = {"location": "/", "content-encoding": content_encoding}
+            return httpx.Response(302, headers=headers, stream=StreamingBody(*chunks))
+        return httpx.Response(200, text="Hello, world!")
+
+    return app
+
+
+# Decoding these redirect bodies would raise an error, as they aren't gzip data,
+# and as we don't decode more than five content encodings.
+@pytest.mark.parametrize(
+    "content_encoding", ["gzip", "gzip, gzip, gzip, gzip, gzip, gzip"]
+)
+def test_streaming_redirect_does_not_decode_history(content_encoding: str) -> None:
+    app = redirect_with_body(b"not gzip data", content_encoding=content_encoding)
+    url = "https://example.org/redirect"
+    with httpx.Client(transport=httpx.MockTransport(app)) as client:
+        with client.stream("GET", url, follow_redirects=True) as response:
+            assert response.read() == b"Hello, world!"
+
+    [redirect] = response.history
+    assert redirect.is_closed
+    assert redirect.elapsed >= datetime.timedelta(0)
+    assert redirect.num_bytes_downloaded == len(b"not gzip data")
+    with pytest.raises(httpx.ResponseNotRead):
+        redirect.content  # noqa: B018
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "content_encoding", ["gzip", "gzip, gzip, gzip, gzip, gzip, gzip"]
+)
+async def test_async_streaming_redirect_does_not_decode_history(
+    content_encoding: str,
+) -> None:
+    app = redirect_with_body(b"not gzip data", content_encoding=content_encoding)
+    url = "https://example.org/redirect"
+    async with httpx.AsyncClient(transport=httpx.MockTransport(app)) as client:
+        async with client.stream("GET", url, follow_redirects=True) as response:
+            assert await response.aread() == b"Hello, world!"
+
+    [redirect] = response.history
+    assert redirect.is_closed
+    assert redirect.elapsed >= datetime.timedelta(0)
+    assert redirect.num_bytes_downloaded == len(b"not gzip data")
+    with pytest.raises(httpx.ResponseNotRead):
+        redirect.content  # noqa: B018
+
+
+def test_streaming_redirect_stops_reading_large_history() -> None:
+    chunk = b"x" * 64 * 1024
+    app = redirect_with_body(*[chunk] * 16)
+    url = "https://example.org/redirect"
+    with httpx.Client(transport=httpx.MockTransport(app)) as client:
+        with client.stream("GET", url, follow_redirects=True) as response:
+            assert response.read() == b"Hello, world!"
+
+    [redirect] = response.history
+    assert redirect.is_closed
+    assert redirect.num_bytes_downloaded == 2 * len(chunk)
+
+
+@pytest.mark.anyio
+async def test_async_streaming_redirect_stops_reading_large_history() -> None:
+    chunk = b"x" * 64 * 1024
+    app = redirect_with_body(*[chunk] * 16)
+    url = "https://example.org/redirect"
+    async with httpx.AsyncClient(transport=httpx.MockTransport(app)) as client:
+        async with client.stream("GET", url, follow_redirects=True) as response:
+            assert await response.aread() == b"Hello, world!"
+
+    [redirect] = response.history
+    assert redirect.is_closed
+    assert redirect.num_bytes_downloaded == 2 * len(chunk)
+
+
+def test_streaming_redirect_keeps_read_history() -> None:
+    client = httpx.Client(transport=httpx.MockTransport(redirects))
+    url = "https://example.org/redirect_301"
+    with client.stream("GET", url, follow_redirects=True) as response:
+        assert response.read() == b"<html><body>Hello, world!</body></html>"
+
+    [redirect] = response.history
+    assert redirect.content == b"<a href='https://example.org/'>here</a>"
+
+
+def test_streaming_redirect_keeps_history_read_by_hook() -> None:
+    def read_redirect(response: httpx.Response) -> None:
+        if response.is_redirect:
+            response.read()
+
+    app = redirect_with_body(gzip.compress(b"Redirecting"))
+    event_hooks = {"response": [read_redirect]}
+    url = "https://example.org/redirect"
+    with httpx.Client(
+        transport=httpx.MockTransport(app), event_hooks=event_hooks
+    ) as client:
+        with client.stream("GET", url, follow_redirects=True) as response:
+            assert response.read() == b"Hello, world!"
+
+    [redirect] = response.history
+    assert redirect.content == b"Redirecting"
+
+
+def test_streaming_redirect_closes_history_partly_read_by_hook() -> None:
+    def read_first_chunk(response: httpx.Response) -> None:
+        if response.is_redirect:
+            next(response.iter_raw())
+
+    app = redirect_with_body(b"first", b"second")
+    event_hooks = {"response": [read_first_chunk]}
+    url = "https://example.org/redirect"
+    with httpx.Client(
+        transport=httpx.MockTransport(app), event_hooks=event_hooks
+    ) as client:
+        with client.stream("GET", url, follow_redirects=True) as response:
+            assert response.read() == b"Hello, world!"
+
+    [redirect] = response.history
+    assert redirect.is_closed
+    assert redirect.num_bytes_downloaded == len(b"first")
+
+
+def test_redirect_reads_streaming_history() -> None:
+    app = redirect_with_body(gzip.compress(b"Redirecting"))
+    with httpx.Client(transport=httpx.MockTransport(app)) as client:
+        response = client.get("https://example.org/redirect", follow_redirects=True)
+
+    [redirect] = response.history
+    assert redirect.content == b"Redirecting"
+
+
+def test_streaming_redirect_reuses_connection(server):
+    events = []
+
+    def trace(event_name: str, info: typing.Dict[str, typing.Any]) -> None:
+        events.append(event_name)
+
+    url = server.url.copy_with(path="/redirect_301")
+    extensions = {"trace": trace}
+    with httpx.Client() as client:
+        with client.stream(
+            "GET", url, follow_redirects=True, extensions=extensions
+        ) as response:
+            assert response.read() == b"Hello, world!"
+
+    assert response.history[0].is_closed
+    assert events.count("connection.connect_tcp.complete") == 1
+
+
+@pytest.mark.anyio
+async def test_async_streaming_redirect_reuses_connection(server):
+    events = []
+
+    async def trace(event_name: str, info: typing.Dict[str, typing.Any]) -> None:
+        events.append(event_name)
+
+    url = server.url.copy_with(path="/redirect_301")
+    extensions = {"trace": trace}
+    async with httpx.AsyncClient() as client:
+        async with client.stream(
+            "GET", url, follow_redirects=True, extensions=extensions
+        ) as response:
+            assert await response.aread() == b"Hello, world!"
+
+    assert response.history[0].is_closed
+    assert events.count("connection.connect_tcp.complete") == 1
