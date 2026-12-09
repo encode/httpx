@@ -110,6 +110,12 @@ def test_logging_redirect_chain(server, caplog):
         # A bracket followed by anything but a port is left alone, since httpx cannot
         # match a subnet written that way in NO_PROXY.
         ({"no_proxy": "[::1]/128"}, {"all://*[::1]/128": None}),
+        # Only a bracketed IPv6 address becomes a host match. These keep their brackets
+        # so that a malformed entry stays inert instead of turning into "all://*".
+        ({"no_proxy": "[not-an-ip]"}, {"all://*[not-an-ip]": None}),
+        ({"no_proxy": "[127.0.0.1]"}, {"all://*[127.0.0.1]": None}),
+        ({"no_proxy": "[::1]:"}, {"all://*[::1]:": None}),
+        ({"no_proxy": "[::1]:8080x"}, {"all://*[::1]:8080x": None}),
         ({"no_proxy": "localhost"}, {"all://localhost": None}),
         ({"no_proxy": "github.com"}, {"all://*github.com": None}),
         ({"no_proxy": ".github.com"}, {"all://*.github.com": None}),
