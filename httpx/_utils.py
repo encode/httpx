@@ -55,6 +55,12 @@ def get_environment_proxies() -> dict[str, str | None]:
             # proxies.
             return {}
         elif hostname:
+            if hostname.startswith("[") and hostname.endswith("]"):
+                # An IPv6 address is written inside brackets in urls (RFC 6874), so
+                # "[::1]" is how it shows up in NO_PROXY for many users. Without
+                # stripping the brackets it is treated as a domain name below, and
+                # "all://*[::1]" is not something httpx can parse itself.
+                hostname = hostname[1:-1]
             # NO_PROXY=.google.com is marked as "all://*.google.com,
             #   which disables "www.google.com" but not "google.com"
             # NO_PROXY=google.com is marked as "all://*google.com,
