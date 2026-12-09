@@ -43,6 +43,14 @@ def test_response():
     assert not response.is_error
 
 
+def test_response_headers_allow_control_characters():
+    # Validation is scoped to outgoing requests. Real transports reject these
+    # inbound (h11 and h2 both raise on receipt), so rejecting them here would
+    # only change the behaviour of mock and ASGI/WSGI transports.
+    response = httpx.Response(200, headers=[(b"x-weird", b"a\rb")])
+    assert response.headers.raw == [(b"x-weird", b"a\rb")]
+
+
 def test_response_content():
     response = httpx.Response(200, content="Hello, world!")
 

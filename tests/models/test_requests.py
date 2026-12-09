@@ -75,6 +75,34 @@ def test_headers():
     }
 
 
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"X-Forwarded-For": "203.0.113.9\r\nX-Injected: yes"},
+        {"X-Forwarded-For": "203.0.113.9\nX-Injected: yes"},
+        {"X-Forwarded-For": "203.0.113.9\rX-Injected: yes"},
+        {"X-Forwarded-For": "203.0.113.9\x00"},
+        {"X-Forwarded-For\r\nX-Injected": "yes"},
+        {b"x-forwarded-for": b"203.0.113.9\r\nx-injected: yes"},
+        [("x-forwarded-for\r\nx-injected", "yes")],
+    ],
+)
+def test_request_rejects_control_characters_in_headers(headers):
+    # Over HTTP/1.1 h11 rejects these at send time, but h2 does not validate
+    # outgoing header blocks, so they have to be rejected here instead.
+    with pytest.raises(httpx.LocalProtocolError):
+        httpx.Request("GET", "http://example.org", headers=headers)
+
+
+def test_request_headers_setitem_rejects_control_characters():
+    request = httpx.Request("GET", "http://example.org")
+    with pytest.raises(httpx.LocalProtocolError):
+        request.headers["X-Forwarded-For"] = "203.0.113.9\r\nX-Injected: yes"
+    with pytest.raises(httpx.LocalProtocolError):
+        request.headers["X-Forwarded-For\r\nX-Injected"] = "yes"
+    assert "x-forwarded-for" not in request.headers
+
+
 def test_read_and_stream_data():
     # Ensure a request may still be streamed if it has been read.
     # Needed for cases such as authentication classes that read the request body.

@@ -65,31 +65,35 @@ def _is_known_encoding(encoding: str) -> bool:
     return True
 
 
-# Header names and values may not contain CR, LF or NUL.
+# Outgoing header names and values may not contain CR, LF or NUL, since any of
+# them would allow an extra header line to be injected into the request.
 # See https://www.rfc-editor.org/rfc/rfc9113#section-8.2.1
 _ILLEGAL_HEADER_CHARS = re.compile(rb"[\x00\r\n]")
+
+
+def _validate_outgoing_header(key: bytes, value: bytes) -> None:
+    if _ILLEGAL_HEADER_CHARS.search(key):
+        raise LocalProtocolError(f"Invalid HTTP header name {key!r}.")
+    if _ILLEGAL_HEADER_CHARS.search(value):
+        raise LocalProtocolError(f"Invalid HTTP header value {value!r}.")
 
 
 def _normalize_header_key(key: str | bytes, encoding: str | None = None) -> bytes:
     """
     Coerce str/bytes into a strictly byte-wise HTTP header key.
     """
-    key = key if isinstance(key, bytes) else key.encode(encoding or "ascii")
-    if _ILLEGAL_HEADER_CHARS.search(key):
-        raise LocalProtocolError(f"Invalid HTTP header name {key!r}.")
-    return key
+    return key if isinstance(key, bytes) else key.encode(encoding or "ascii")
 
 
 def _normalize_header_value(value: str | bytes, encoding: str | None = None) -> bytes:
     """
     Coerce str/bytes into a strictly byte-wise HTTP header value.
     """
-    if not isinstance(value, (str, bytes)):
+    if isinstance(value, bytes):
+        return value
+    if not isinstance(value, str):
         raise TypeError(f"Header value must be str or bytes, not {type(value)}")
-    value = value if isinstance(value, bytes) else value.encode(encoding or "ascii")
-    if _ILLEGAL_HEADER_CHARS.search(value):
-        raise LocalProtocolError(f"Invalid HTTP header value {value!r}.")
-    return value
+    return value.encode(encoding or "ascii")
 
 
 def _parse_content_type_charset(content_type: str) -> str | None:
@@ -316,8 +320,9 @@ class Headers(typing.MutableMapping[str, str]):
         Set the header `key` to `value`, removing any duplicate entries.
         Retains insertion order.
         """
-        set_key = _normalize_header_key(key, self._encoding or "utf-8")
-        set_value = _normalize_header_value(value, self._encoding or "utf-8")
+        set_key = key.encode(self._encoding or "utf-8")
+        set_value = value.encode(self._encoding or "utf-8")
+        _validate_outgoing_header(set_key, set_value)
         lookup_key = set_key.lower()
 
         found_indexes = [
@@ -408,6 +413,8 @@ class Request:
         self.method = method.upper()
         self.url = URL(url) if params is None else URL(url, params=params)
         self.headers = Headers(headers)
+        for key, value in self.headers.raw:
+            _validate_outgoing_header(key, value)
         self.extensions = {} if extensions is None else dict(extensions)
 
         if cookies:
