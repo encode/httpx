@@ -55,12 +55,15 @@ def get_environment_proxies() -> dict[str, str | None]:
             # proxies.
             return {}
         elif hostname:
-            if hostname.startswith("[") and hostname.endswith("]"):
-                # An IPv6 address is written inside brackets in urls (RFC 6874), so
-                # "[::1]" is how it shows up in NO_PROXY for many users. Without
-                # stripping the brackets it is treated as a domain name below, and
-                # "all://*[::1]" is not something httpx can parse itself.
-                hostname = hostname[1:-1]
+            literal = _bracketed_ipv6_literal(hostname)
+            if literal is not None:
+                # An IPv6 address is written inside brackets in urls (RFC 6874), which
+                # is how it shows up in NO_PROXY for many users. It becomes a bracketed
+                # host match instead of a domain suffix: "all://*[::1]:8080" is not a
+                # pattern httpx can parse itself, and dropping the brackets would leave
+                # "::1:8080", which is not an address either.
+                mounts[f"all://{literal}"] = None
+                continue
             # NO_PROXY=.google.com is marked as "all://*.google.com,
             #   which disables "www.google.com" but not "google.com"
             # NO_PROXY=google.com is marked as "all://*google.com,
@@ -246,3 +249,17 @@ def is_ipv6_hostname(hostname: str) -> bool:
     except Exception:
         return False
     return True
+
+
+def _bracketed_ipv6_literal(hostname: str) -> str | None:
+    """Return "[addr]" or "[addr]:port" for a bracketed IPv6 entry, else None."""
+    if not hostname.startswith("["):
+        return None
+    address, closed, suffix = hostname[1:].partition("]")
+    if not closed or not is_ipv6_hostname(address):
+        return None
+    if suffix:
+        port = suffix[1:]
+        if not suffix.startswith(":") or not port.isascii() or not port.isdigit():
+            return None
+    return f"[{address}]{suffix}"
