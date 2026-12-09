@@ -309,28 +309,73 @@ def test_same_domain_https_redirect_with_auth_header():
 
 def test_body_redirect():
     """
-    A 308 redirect should preserve the request body.
+    A 308 redirect should preserve the request body and representation headers.
     """
     client = httpx.Client(transport=httpx.MockTransport(redirects))
     url = "https://example.org/redirect_body"
     content = b"Example request body"
-    response = client.post(url, content=content, follow_redirects=True)
+    headers = {
+        "Content-Type": "text/plain",
+        "Content-Encoding": "identity",
+        "Content-Language": "en",
+        "Content-Location": "/source",
+    }
+    response = client.post(url, content=content, headers=headers, follow_redirects=True)
     assert response.url == "https://example.org/redirect_body_target"
     assert response.json()["body"] == "Example request body"
-    assert "content-length" in response.json()["headers"]
+    received_headers = response.json()["headers"]
+    assert "content-length" in received_headers
+    assert received_headers["content-type"] == "text/plain"
+    assert received_headers["content-encoding"] == "identity"
+    assert received_headers["content-language"] == "en"
+    assert received_headers["content-location"] == "/source"
 
 
 def test_no_body_redirect():
     """
-    A 303 redirect should remove the request body.
+    A 303 redirect should remove the request body and representation headers.
     """
     client = httpx.Client(transport=httpx.MockTransport(redirects))
     url = "https://example.org/redirect_no_body"
-    content = b"Example request body"
-    response = client.post(url, content=content, follow_redirects=True)
+    headers = {
+        "Content-Encoding": "gzip",
+        "Content-Language": "en",
+        "Content-Location": "/upload",
+        "X-Custom": "keep",
+    }
+    response = client.post(
+        url, json={"hello": "world"}, headers=headers, follow_redirects=True
+    )
     assert response.url == "https://example.org/redirect_body_target"
     assert response.json()["body"] == ""
-    assert "content-length" not in response.json()["headers"]
+    received_headers = response.json()["headers"]
+    assert "content-length" not in received_headers
+    assert "transfer-encoding" not in received_headers
+    assert "content-type" not in received_headers
+    assert "content-encoding" not in received_headers
+    assert "content-language" not in received_headers
+    assert "content-location" not in received_headers
+    assert received_headers["x-custom"] == "keep"
+
+
+@pytest.mark.anyio
+async def test_async_no_body_redirect():
+    """
+    An async 303 redirect should strip representation headers when switching to GET.
+    """
+    async with httpx.AsyncClient(transport=httpx.MockTransport(redirects)) as client:
+        response = await client.put(
+            "https://example.org/redirect_no_body",
+            files={"file": ("report.txt", b"hello", "text/plain")},
+            headers={"content-encoding": " identity"},
+            follow_redirects=True,
+        )
+    assert response.url == "https://example.org/redirect_body_target"
+    assert response.json()["body"] == ""
+    received_headers = response.json()["headers"]
+    assert "content-length" not in received_headers
+    assert "content-type" not in received_headers
+    assert "content-encoding" not in received_headers
 
 
 def test_can_stream_if_no_redirect():
