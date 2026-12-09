@@ -27,10 +27,6 @@ def test_urlparse(test_case):
         # Anyone know what's going on here?
         return
 
-    # We percent-encode "|" in paths, unlike WHATWG, to align with RFC 3986.
-    if "|" in test_case.get("pathname", ""):
-        return
-
     p = urlparse(test_case["href"])
 
     # Test cases include the protocol with the trailing ":"
@@ -39,8 +35,8 @@ def test_urlparse(test_case):
     hostname = f"[{p.host}]" if ":" in p.host else p.host
     # The test cases use a string representation of the port.
     port = "" if p.port is None else str(p.port)
-    # I have nothing to say about this one.
-    path = p.path
+    # HTTPX additionally percent-encodes literal pipes in paths.
+    pathname = test_case["pathname"].replace("|", "%7C")
     # The 'search' and 'hash' components in the whatwg tests are semantic, not literal.
     # Our parsing differentiates between no query/hash and empty-string query/hash.
     search = "" if p.query in (None, "") else "?" + str(p.query)
@@ -51,6 +47,6 @@ def test_urlparse(test_case):
     assert protocol == test_case["protocol"]
     assert hostname.lower() == test_case["hostname"].lower()
     assert port == test_case["port"]
-    assert path == test_case["pathname"]
+    assert p.path == pathname
     assert search == test_case["search"]
     assert hash == test_case["hash"]

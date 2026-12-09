@@ -52,7 +52,7 @@ QUERY_SAFE = "".join(
 
 # The path percent-encode set is the query percent-encode set
 # and U+003F (?), U+0060 (`), U+007B ({), and U+007D (}).
-# We additionally percent-encode U+007C (|), matching RFC 3986.
+# We additionally percent-encode U+007C (|) for server compatibility.
 PATH_SAFE = "".join(
     [
         chr(i)
