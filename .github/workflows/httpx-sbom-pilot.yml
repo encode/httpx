@@ -1,0 +1,97 @@
+name: HTTPX SBOM pilot
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  generate-sboms:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out the pilot revision
+        uses: actions/checkout@v4
+        with:
+          ref: e347fb5e93b91f7cf63a575f595f33db8d90fe20
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.4"
+
+      - name: Install Syft
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh \
+            | sh -s -- -b "$HOME/.local/bin" v1.57.2
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          syft version
+
+      - name: Install cdxgen
+        run: |
+          npm install --global @cyclonedx/cdxgen@12.9.3
+          cdxgen --version
+
+      - name: Create artifact directory
+        run: mkdir -p sbom-artifacts
+
+      # Run source scans before creating .venv so the source target is not
+      # inadvertently expanded to include the installed virtual environment.
+      - name: Generate source-tree SBOMs
+        shell: bash
+        run: |
+          set -euo pipefail
+          syft dir:. -o cyclonedx-json=sbom-artifacts/httpx-source-syft.cdx.json
+          cdxgen -t python -o sbom-artifacts/httpx-source-cdxgen.cdx.json .
+
+      - name: Install locked production dependencies
+        run: uv sync --frozen --no-dev
+
+      - name: Generate installed-environment SBOMs
+        shell: bash
+        run: |
+          set -euo pipefail
+          syft dir:.venv -o cyclonedx-json=sbom-artifacts/httpx-installed-syft.cdx.json
+          cdxgen -t python -o sbom-artifacts/httpx-installed-cdxgen.cdx.json .venv
+
+      - name: Record tool and input details
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "Commit: $(git rev-parse HEAD)"
+            echo "Python: $(python --version 2>&1 || true)"
+            echo "Node: $(node --version 2>&1 || true)"
+            echo "uv: $(uv --version 2>&1 || true)"
+            echo "Syft: $(syft version 2>&1 || true)"
+            echo "cdxgen: $(cdxgen --version 2>&1 || true)"
+            echo
+            echo "Dependency tree:"
+            uv tree --no-dev 2>&1 || true
+          } > sbom-artifacts/run-details.txt
+
+      - name: Upload SBOMs and run details
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: httpx-sbom-pilot
+          path: sbom-artifacts/
+          if-no-files-found: warn
+          retention-days: 30
