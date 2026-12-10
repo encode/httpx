@@ -216,6 +216,8 @@ def test_obfuscate_sensitive_headers(headers, output):
                 {"url": "http://b", "rel": "prev"},
             ],
         ),
+        # An empty element between separators is skipped.
+        ("<http://a>, , <http://b>", [{"url": "http://a"}, {"url": "http://b"}]),
         # A parameter value may contain an equals sign.
         ('<http://a>; title="x=y"', [{"url": "http://a", "title": "x=y"}]),
         (
