@@ -255,6 +255,24 @@ def test_url_invalid_port():
     assert str(exc.value) == "Invalid port: 'abc'"
 
 
+@pytest.mark.parametrize(
+    "port",
+    [
+        "1_0",  # int() reads the underscore as a digit separator.
+        "\u0668\u0660",  # Non-ASCII digits, which int() also accepts.
+        "+80",  # int() accepts a leading sign.
+        " 80",  # int() ignores surrounding whitespace.
+        "80 ",
+    ],
+)
+def test_url_invalid_port_syntax(port: str) -> None:
+    # A port is made of ASCII digits only, so anything else has to be rejected
+    # rather than silently read as a different port number.
+    with pytest.raises(httpx.InvalidURL) as exc:
+        httpx.URL(f"https://example.com:{port}/")
+    assert str(exc.value) == f"Invalid port: {port!r}"
+
+
 # Tests for path handling
 
 
