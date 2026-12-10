@@ -63,6 +63,21 @@ def test_scheme_without_host_is_not_joined_onto_base_url():
         client.build_request("GET", "https:/google.com")
 
 
+def test_file_url_reaches_mounted_transport():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text="ok")
+
+    with httpx.Client(
+        base_url="file:///",
+        mounts={"file://": httpx.MockTransport(handler)},
+        trust_env=False,
+    ) as client:
+        response = client.get("file:///tmp/example.txt")
+
+    assert response.status_code == 200
+    assert response.text == "ok"
+
+
 def test_build_request(server):
     url = server.url.copy_with(path="/echo_headers")
     headers = {"Custom-header": "value"}
