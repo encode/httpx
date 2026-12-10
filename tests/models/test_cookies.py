@@ -52,6 +52,60 @@ def test_cookies_with_domain_and_path():
     assert len(cookies) == 0
 
 
+def test_cookies_clear_by_path_only():
+    cookies = httpx.Cookies()
+    cookies.set("name", "value", domain="example.com", path="/subpath/1")
+    cookies.set("name", "value", domain="example.org", path="/subpath/1")
+    cookies.set("other", "value", domain="example.com", path="/")
+
+    cookies.clear(path="/subpath/1")
+
+    assert dict(cookies) == {"other": "value"}
+
+
+def test_cookies_clear_matching_nothing():
+    cookies = httpx.Cookies()
+    cookies.set("name", "value", domain="example.com", path="/subpath/1")
+
+    cookies.clear(domain="other.com")
+    cookies.clear(domain="example.com", path="/subpath/2")
+
+    assert len(cookies) == 1
+    assert cookies.get("name", domain="example.com", path="/subpath/1") == "value"
+
+
+def test_cookies_clear_matching_nothing_does_not_raise():
+    cookies = httpx.Cookies()
+
+    cookies.clear(domain="example.com", path="/")
+
+
+def test_cookies_clear_uses_the_domain_stored_for_set_cookie():
+    cookies = httpx.Cookies()
+    request = httpx.Request("GET", "https://example.com/")
+    response = httpx.Response(
+        200,
+        headers=[("Set-Cookie", "name=value; Domain=example.com; Path=/")],
+        request=request,
+    )
+    cookies.extract_cookies(response)
+
+    cookies.clear(domain="example.com")
+
+    assert len(cookies) == 1
+    assert cookies.get("name", domain=".example.com") == "value"
+
+
+def test_cookies_clear_without_filters_removes_everything():
+    cookies = httpx.Cookies()
+    cookies.set("name", "value", domain="example.com", path="/subpath/1")
+    cookies.set("other", "value", domain="example.org", path="/")
+
+    cookies.clear()
+
+    assert len(cookies) == 0
+
+
 def test_multiple_set_cookie():
     jar = http.cookiejar.CookieJar()
     headers = [
