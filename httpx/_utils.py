@@ -57,7 +57,7 @@ def get_environment_proxies() -> dict[str, str | None]:
         elif hostname:
             literal = _bracketed_ipv6_literal(hostname)
             if literal is not None:
-                # An IPv6 address is written inside brackets in urls (RFC 6874), which
+                # An IPv6 address is bracketed in URLs (RFC 3986, section 3.2.2), which
                 # is how it shows up in NO_PROXY for many users. It becomes a bracketed
                 # host match instead of a domain suffix: "all://*[::1]:8080" is not a
                 # pattern httpx can parse itself, and dropping the brackets would leave
