@@ -100,6 +100,22 @@ def test_logging_redirect_chain(server, caplog):
         ({"no_proxy": "127.0.0.1"}, {"all://127.0.0.1": None}),
         ({"no_proxy": "192.168.0.0/16"}, {"all://192.168.0.0/16": None}),
         ({"no_proxy": "::1"}, {"all://[::1]": None}),
+        ({"no_proxy": "[::1]"}, {"all://[::1]": None}),
+        ({"no_proxy": "[2001:db8::1]"}, {"all://[2001:db8::1]": None}),
+        ({"no_proxy": "[fe80::1%eth0]"}, {"all://[fe80::1%eth0]": None}),
+        ({"no_proxy": "[::1]:8080"}, {"all://[::1]:8080": None}),
+        # "[]" carries no address, so it has to stay an entry that matches nothing;
+        # stripping its brackets would leave "all://*", which matches every url.
+        ({"no_proxy": "[]"}, {"all://*[]": None}),
+        # A bracket followed by anything but a port is left alone, since httpx cannot
+        # match a subnet written that way in NO_PROXY.
+        ({"no_proxy": "[::1]/128"}, {"all://*[::1]/128": None}),
+        # Only a bracketed IPv6 address becomes a host match. These keep their brackets
+        # so that a malformed entry stays inert instead of turning into "all://*".
+        ({"no_proxy": "[not-an-ip]"}, {"all://*[not-an-ip]": None}),
+        ({"no_proxy": "[127.0.0.1]"}, {"all://*[127.0.0.1]": None}),
+        ({"no_proxy": "[::1]:"}, {"all://*[::1]:": None}),
+        ({"no_proxy": "[::1]:8080x"}, {"all://*[::1]:8080x": None}),
         ({"no_proxy": "localhost"}, {"all://localhost": None}),
         ({"no_proxy": "github.com"}, {"all://*github.com": None}),
         ({"no_proxy": ".github.com"}, {"all://*.github.com": None}),
@@ -126,6 +142,10 @@ def test_get_environment_proxies(environment, proxies):
         ("http://", "http://example.com", True),
         ("http://", "https://example.com", False),
         ("all://", "https://example.com:123", True),
+        ("all://[::1]", "http://[::1]/", True),
+        ("all://[::1]", "https://example.com", False),
+        ("all://[::1]:8080", "http://[::1]:8080/", True),
+        ("all://[::1]:8080", "http://[::1]/", False),
         ("", "https://example.com:123", True),
     ],
 )
