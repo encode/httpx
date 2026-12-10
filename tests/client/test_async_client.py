@@ -26,7 +26,6 @@ async def test_get(server):
     [
         pytest.param("invalid://example.org", id="scheme-not-http(s)"),
         pytest.param("://example.org", id="no-scheme"),
-        pytest.param("http://", id="no-host"),
     ],
 )
 @pytest.mark.anyio
@@ -34,6 +33,44 @@ async def test_get_invalid_url(server, url):
     async with httpx.AsyncClient() as client:
         with pytest.raises((httpx.UnsupportedProtocol, httpx.LocalProtocolError)):
             await client.get(url)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        pytest.param("http://", id="no-host"),
+        pytest.param("https:/google.com", id="scheme-single-slash"),
+        pytest.param("https:///google.com", id="scheme-empty-authority"),
+    ],
+)
+@pytest.mark.anyio
+async def test_get_url_with_scheme_and_no_host(url):
+    async with httpx.AsyncClient() as client:
+        with pytest.raises(httpx.InvalidURL):
+            await client.get(url)
+
+
+@pytest.mark.anyio
+async def test_scheme_without_host_is_not_joined_onto_base_url():
+    async with httpx.AsyncClient(base_url="https://example.org/sub") as client:
+        with pytest.raises(httpx.InvalidURL):
+            client.build_request("GET", "https:/google.com")
+
+
+@pytest.mark.anyio
+async def test_file_url_reaches_mounted_transport():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text="ok")
+
+    async with httpx.AsyncClient(
+        base_url="file:///",
+        mounts={"file://": httpx.MockTransport(handler)},
+        trust_env=False,
+    ) as client:
+        response = await client.get("file:///tmp/example.txt")
+
+    assert response.status_code == 200
+    assert response.text == "ok"
 
 
 @pytest.mark.anyio
