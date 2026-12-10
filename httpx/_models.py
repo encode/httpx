@@ -90,6 +90,48 @@ def _parse_content_type_charset(content_type: str) -> str | None:
     return msg.get_content_charset(failobj=None)
 
 
+def _split_header_value(value: str, separator: str) -> list[str]:
+    """
+    Split a header value on `separator`, but not inside a quoted string or
+    inside `<...>`, where a comma is part of the URI reference rather than a
+    separator. See RFC 9110 section 5.6.4 for quoted strings.
+    """
+    parts: list[str] = []
+    current: list[str] = []
+    in_quotes = False
+    in_brackets = False
+    escaped = False
+    for char in value:
+        if escaped:
+            escaped = False
+        elif in_quotes and char == "\\":
+            escaped = True
+        elif char == '"' and not in_brackets:
+            in_quotes = not in_quotes
+        elif char == "<" and not in_quotes:
+            in_brackets = True
+        elif char == ">" and not in_quotes:
+            in_brackets = False
+        elif char == separator and not in_quotes and not in_brackets:
+            parts.append("".join(current))
+            current = []
+            continue
+        current.append(char)
+    parts.append("".join(current))
+    return parts
+
+
+def _unquote_header_value(value: str) -> str:
+    """
+    Strip the quotes from a quoted-string parameter value and undo its
+    backslash escapes, as described in RFC 9110 section 5.6.4.
+    """
+    value = value.strip()
+    if len(value) >= 2 and value[0] == '"' and value[-1] == '"':
+        return re.sub(r"\\(.)", r"\1", value[1:-1])
+    return value.strip("'\"")
+
+
 def _parse_header_links(value: str) -> list[dict[str, str]]:
     """
     Returns a list of parsed link headers, for more info see:
@@ -108,21 +150,19 @@ def _parse_header_links(value: str) -> list[dict[str, str]]:
     """
     links: list[dict[str, str]] = []
     replace_chars = " '\""
-    value = value.strip(replace_chars)
+    value = value.strip()
     if not value:
         return links
-    for val in re.split(", *<", value):
-        try:
-            url, params = val.split(";", 1)
-        except ValueError:
-            url, params = val, ""
+    for link_value in _split_header_value(value, ","):
+        if not link_value.strip():
+            continue
+        url, _, params = link_value.partition(";")
         link = {"url": url.strip("<> '\"")}
-        for param in params.split(";"):
-            try:
-                key, value = param.split("=")
-            except ValueError:
-                break
-            link[key.strip(replace_chars)] = value.strip(replace_chars)
+        for param in _split_header_value(params, ";"):
+            key, separator, param_value = param.partition("=")
+            if not separator:
+                continue
+            link[key.strip(replace_chars)] = _unquote_header_value(param_value)
         links.append(link)
     return links
 
