@@ -1,3 +1,5 @@
+from operator import contains
+
 import pytest
 
 import httpx
@@ -32,6 +34,18 @@ def test_headers():
     assert h["B"] == "789"
     assert h.raw == [(b"a", b"123"), (b"b", b"789")]
     assert repr(h) == "Headers({'a': '123', 'b': '789'})"
+
+
+def test_headers_lookup_bytes_key():
+    headers = httpx.Headers({b"X-Foo": b"bar"})
+
+    assert contains(headers, b"X-Foo")
+    assert headers[b"X-Foo"] == "bar"
+    assert headers.get(b"X-Foo") == "bar"
+    assert headers.get_list(b"X-Foo") == ["bar"]
+
+    del headers[b"X-Foo"]
+    assert not contains(headers, b"x-foo")
 
 
 def test_header_mutations():

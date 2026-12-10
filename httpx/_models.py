@@ -239,7 +239,7 @@ class Headers(typing.MutableMapping[str, str]):
             for _, key, value in self._list
         ]
 
-    def get(self, key: str, default: typing.Any = None) -> typing.Any:
+    def get(self, key: str | bytes, default: typing.Any = None) -> typing.Any:
         """
         Return a header value. If multiple occurrences of the header occur
         then concatenate them together with commas.
@@ -249,13 +249,13 @@ class Headers(typing.MutableMapping[str, str]):
         except KeyError:
             return default
 
-    def get_list(self, key: str, split_commas: bool = False) -> list[str]:
+    def get_list(self, key: str | bytes, split_commas: bool = False) -> list[str]:
         """
         Return a list of all header values for a given key.
         If `split_commas=True` is passed, then any comma separated header
         values are split into multiple return strings.
         """
-        get_header_key = key.lower().encode(self.encoding)
+        get_header_key = _normalize_header_key(key, self.encoding).lower()
 
         values = [
             item_value.decode(self.encoding)
@@ -281,14 +281,14 @@ class Headers(typing.MutableMapping[str, str]):
     def copy(self) -> Headers:
         return Headers(self, encoding=self.encoding)
 
-    def __getitem__(self, key: str) -> str:
+    def __getitem__(self, key: str | bytes) -> str:
         """
         Return a single header value.
 
         If there are multiple headers with the same key, then we concatenate
         them with commas. See: https://tools.ietf.org/html/rfc7230#section-3.2.2
         """
-        normalized_key = key.lower().encode(self.encoding)
+        normalized_key = _normalize_header_key(key, self.encoding).lower()
 
         items = [
             header_value.decode(self.encoding)
@@ -325,11 +325,11 @@ class Headers(typing.MutableMapping[str, str]):
         else:
             self._list.append((set_key, lookup_key, set_value))
 
-    def __delitem__(self, key: str) -> None:
+    def __delitem__(self, key: str | bytes) -> None:
         """
         Remove the header `key`.
         """
-        del_key = key.lower().encode(self.encoding)
+        del_key = _normalize_header_key(key, self.encoding).lower()
 
         pop_indexes = [
             idx
@@ -344,7 +344,7 @@ class Headers(typing.MutableMapping[str, str]):
             del self._list[idx]
 
     def __contains__(self, key: typing.Any) -> bool:
-        header_key = key.lower().encode(self.encoding)
+        header_key = _normalize_header_key(key, self.encoding).lower()
         return header_key in [key for _, key, _ in self._list]
 
     def __iter__(self) -> typing.Iterator[typing.Any]:
