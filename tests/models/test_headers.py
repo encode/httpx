@@ -207,6 +207,26 @@ def test_obfuscate_sensitive_headers(headers, output):
             ],
         ),
         ("", []),
+        # A comma or semicolon inside a quoted parameter value is not a
+        # separator. RFC 9110 section 5.6.4.
+        (
+            '<http://a>; title="a, b", <http://b>; rel="prev"',
+            [
+                {"url": "http://a", "title": "a, b"},
+                {"url": "http://b", "rel": "prev"},
+            ],
+        ),
+        # A parameter value may contain an equals sign.
+        ('<http://a>; title="x=y"', [{"url": "http://a", "title": "x=y"}]),
+        (
+            '<http://a>; rel=next; title="a;b"',
+            [{"url": "http://a", "rel": "next", "title": "a;b"}],
+        ),
+        # Backslash escapes inside a quoted value are unescaped.
+        (
+            '<http://a>; title="say \\"hi\\""',
+            [{"url": "http://a", "title": 'say "hi"'}],
+        ),
     ),
 )
 def test_parse_header_links(value, expected):
