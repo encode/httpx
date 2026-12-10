@@ -405,10 +405,20 @@ def normalize_port(port: str | int | None, scheme: str) -> int | None:
     if port is None or port == "":
         return None
 
-    try:
-        port_as_int = int(port)
-    except ValueError:
+    # From https://datatracker.ietf.org/doc/html/rfc3986#section-3.2.3
+    #
+    # "port = *DIGIT"
+    #
+    # Checking that the value is made of ASCII digits only, rather than just
+    # calling int(), because int() also accepts underscores as digit
+    # separators, non-ASCII digits, a sign and surrounding whitespace. Any of
+    # those would silently turn an invalid port into a different valid one,
+    # for example "1_0" into port 10.
+    port_as_string = str(port)
+    if not (port_as_string.isascii() and port_as_string.isdigit()):
         raise InvalidURL(f"Invalid port: {port!r}")
+
+    port_as_int = int(port_as_string)
 
     # See https://url.spec.whatwg.org/#url-miscellaneous
     default_port = {"ftp": 21, "http": 80, "https": 443, "ws": 80, "wss": 443}.get(
