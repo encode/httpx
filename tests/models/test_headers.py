@@ -34,6 +34,18 @@ def test_headers():
     assert repr(h) == "Headers({'a': '123', 'b': '789'})"
 
 
+def test_headers_lookup_bytes_key():
+    headers = httpx.Headers({b"X-Foo": b"bar"})
+
+    assert b"X-Foo" in headers
+    assert headers[b"X-Foo"] == "bar"
+    assert headers.get(b"X-Foo") == "bar"
+    assert headers.get_list(b"X-Foo") == ["bar"]
+
+    del headers[b"X-Foo"]
+    assert b"x-foo" not in headers
+
+
 def test_header_mutations():
     h = httpx.Headers()
     assert dict(h) == {}
