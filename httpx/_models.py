@@ -1194,6 +1194,10 @@ class Cookies(typing.MutableMapping[str, str]):
         Delete all cookies. Optionally include a domain and path in
         order to only delete a subset of all the cookies.
         """
+        if domain is None and path is None:
+            self.jar.clear()
+            return
+
         remove = [
             cookie
             for cookie in self.jar
