@@ -648,6 +648,13 @@ def test_url_copywith_username_keeps_encoded_password():
     assert new.password == "abc123@ %"
 
 
+def test_url_copywith_excessively_long_username():
+    url = httpx.URL("https://user:pass@example.org/")
+    with pytest.raises(httpx.InvalidURL) as exc:
+        url.copy_with(username="x" * 100_000)
+    assert str(exc.value) == "URL component 'userinfo' too long"
+
+
 def test_url_copywith_invalid_component():
     url = httpx.URL("https://example.org")
     with pytest.raises(TypeError):
