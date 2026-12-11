@@ -241,11 +241,13 @@ def urlparse(url: str = "", **kwargs: str | None) -> ParseResult:
         netloc = kwargs.pop("netloc") or ""
         kwargs["host"], _, kwargs["port"] = netloc.partition(":")
 
-    # Replace "username" and/or "password" with "userinfo".
-    if "username" in kwargs or "password" in kwargs:
-        username = quote(kwargs.pop("username", "") or "", safe=USERNAME_SAFE)
-        password = quote(kwargs.pop("password", "") or "", safe=PASSWORD_SAFE)
-        kwargs["userinfo"] = f"{username}:{password}" if password else username
+    # "username" and "password" are replaced with "userinfo" further
+    # below, once the existing userinfo is known. Whichever of the two
+    # is not given should be kept from the existing userinfo, rather
+    # than being dropped.
+    userinfo_kwargs = {
+        key: kwargs.pop(key) for key in ("username", "password") if key in kwargs
+    }
 
     # Replace "raw_path" with "path" and "query".
     if "raw_path" in kwargs:
@@ -305,6 +307,22 @@ def urlparse(url: str = "", **kwargs: str | None) -> ParseResult:
     authority_match = AUTHORITY_REGEX.match(authority)
     assert authority_match is not None
     authority_dict = authority_match.groupdict()
+
+    if userinfo_kwargs:
+        existing_userinfo = kwargs.get("userinfo", authority_dict["userinfo"]) or ""
+        existing_username, _, existing_password = existing_userinfo.partition(":")
+        if "username" in userinfo_kwargs:
+            username = quote(userinfo_kwargs["username"] or "", safe=USERNAME_SAFE)
+        else:
+            username = existing_username
+        if "password" in userinfo_kwargs:
+            password = quote(userinfo_kwargs["password"] or "", safe=PASSWORD_SAFE)
+        else:
+            password = existing_password
+        userinfo = f"{username}:{password}" if password else username
+        if len(userinfo) > MAX_URL_LENGTH:
+            raise InvalidURL("URL component 'userinfo' too long")
+        kwargs["userinfo"] = userinfo
 
     # * 'userinfo' and 'host' may be empty strings.
     # * 'port' may be 'None'.

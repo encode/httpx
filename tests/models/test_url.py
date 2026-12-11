@@ -616,6 +616,38 @@ def test_url_copywith_userinfo_subcomponents():
     assert new.userinfo == b"tom%40example.org:abc123%40%20%"
 
 
+def test_url_copywith_username_keeps_password():
+    url = httpx.URL("https://user:pass@example.org/")
+    new = url.copy_with(username="other")
+    assert str(new) == "https://other:pass@example.org/"
+    assert new.username == "other"
+    assert new.password == "pass"
+
+
+def test_url_copywith_password_keeps_username():
+    url = httpx.URL("https://user:pass@example.org/")
+    new = url.copy_with(password="other")
+    assert str(new) == "https://user:other@example.org/"
+    assert new.username == "user"
+    assert new.password == "other"
+
+
+def test_url_copywith_removing_password_keeps_username():
+    url = httpx.URL("https://user:pass@example.org/")
+    new = url.copy_with(password=None)
+    assert str(new) == "https://user@example.org/"
+    assert new.username == "user"
+    assert new.password == ""
+
+
+def test_url_copywith_username_keeps_encoded_password():
+    url = httpx.URL("https://tom%40example.org:abc123%40%20%@example.org/")
+    new = url.copy_with(username="jerry@example.org")
+    assert str(new) == "https://jerry%40example.org:abc123%40%20%@example.org/"
+    assert new.username == "jerry@example.org"
+    assert new.password == "abc123@ %"
+
+
 def test_url_copywith_invalid_component():
     url = httpx.URL("https://example.org")
     with pytest.raises(TypeError):
