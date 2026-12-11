@@ -438,6 +438,53 @@ def test_iter_raw_on_iterable():
     assert raw == b"Hello, world!"
 
 
+@pytest.mark.parametrize("chunk_size", [0, -1])
+@pytest.mark.parametrize(
+    "iterator, buffered",
+    [
+        (httpx.Response.iter_bytes, True),
+        (httpx.Response.iter_bytes, False),
+        (httpx.Response.iter_text, False),
+        (httpx.Response.iter_raw, False),
+    ],
+)
+def test_iter_rejects_non_positive_chunk_size(iterator, buffered, chunk_size):
+    content = b"Hello, world!"
+    response = httpx.Response(200, content=content if buffered else streaming_body())
+
+    with pytest.raises(ValueError, match="chunk_size must be a positive integer"):
+        list(iterator(response, chunk_size=chunk_size))
+
+    if not buffered:
+        assert not response.is_stream_consumed
+        assert response.read() == content
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("chunk_size", [0, -1])
+@pytest.mark.parametrize(
+    "iterator, buffered",
+    [
+        (httpx.Response.aiter_bytes, True),
+        (httpx.Response.aiter_bytes, False),
+        (httpx.Response.aiter_text, False),
+        (httpx.Response.aiter_raw, False),
+    ],
+)
+async def test_aiter_rejects_non_positive_chunk_size(iterator, buffered, chunk_size):
+    content = b"Hello, world!"
+    response = httpx.Response(
+        200, content=content if buffered else async_streaming_body()
+    )
+
+    with pytest.raises(ValueError, match="chunk_size must be a positive integer"):
+        [part async for part in iterator(response, chunk_size=chunk_size)]
+
+    if not buffered:
+        assert not response.is_stream_consumed
+        assert await response.aread() == content
+
+
 def test_iter_raw_on_async():
     response = httpx.Response(
         200,
