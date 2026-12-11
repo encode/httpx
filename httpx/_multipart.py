@@ -193,6 +193,14 @@ class FileField:
                 filename = _format_form_param("filename", self.filename)
                 parts.extend([b"; ", filename])
             for header_name, header_value in self.headers.items():
+                if (
+                    not header_name
+                    or any(
+                        ch in header_name for ch in ("\r", "\n", "\x00", ":", " ", "\t")
+                    )
+                    or any(ch in header_value for ch in ("\r", "\n", "\x00"))
+                ):
+                    raise ValueError(f"Invalid multipart header: {header_name!r}")
                 key, val = f"\r\n{header_name}: ".encode(), header_value.encode()
                 parts.extend([key, val])
             parts.append(b"\r\n\r\n")
@@ -234,6 +242,12 @@ class MultipartStream(SyncByteStream, AsyncByteStream):
     ) -> None:
         if boundary is None:
             boundary = os.urandom(16).hex().encode("ascii")
+        elif (
+            not boundary
+            or len(boundary) > 70
+            or any(b < 0x20 or b > 0x7E for b in boundary)
+        ):
+            raise ValueError(f"Invalid multipart boundary: {boundary!r}")
 
         self.boundary = boundary
         self.content_type = "multipart/form-data; boundary=%s" % boundary.decode(

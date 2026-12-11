@@ -89,7 +89,7 @@ def to_bytes_or_str(value: str, match_type_of: typing.AnyStr) -> typing.AnyStr:
 
 
 def unquote(value: str) -> str:
-    return value[1:-1] if value[0] == value[-1] == '"' else value
+    return value[1:-1] if len(value) >= 2 and value[0] == value[-1] == '"' else value
 
 
 def peek_filelike_length(stream: typing.Any) -> int | None:
@@ -174,8 +174,23 @@ class URLPattern:
         self.scheme = "" if url.scheme == "all" else url.scheme
         self.host = "" if url.host == "*" else url.host
         self.port = url.port
+        self._ip_network: ipaddress.IPv4Network | ipaddress.IPv6Network | None = None
+        if (
+            self.host
+            and url.path.startswith("/")
+            and url.path[1:].isdigit()
+            and (is_ipv4_hostname(self.host) or is_ipv6_hostname(self.host))
+        ):
+            try:
+                self._ip_network = ipaddress.ip_network(
+                    f"{self.host}{url.path}", strict=False
+                )
+            except ValueError:
+                self._ip_network = None
         if not url.host or url.host == "*":
             self.host_regex: typing.Pattern[str] | None = None
+        elif self._ip_network is not None:
+            self.host_regex = None
         elif url.host.startswith("*."):
             # *.example.com should match "www.example.com", but not "example.com"
             domain = re.escape(url.host[2:])
@@ -192,7 +207,16 @@ class URLPattern:
     def matches(self, other: URL) -> bool:
         if self.scheme and self.scheme != other.scheme:
             return False
-        if (
+        if self._ip_network is not None:
+            if not other.host:
+                return False
+            try:
+                addr = ipaddress.ip_address(other.host)
+            except ValueError:
+                return False
+            if addr not in self._ip_network:
+                return False
+        elif (
             self.host
             and self.host_regex is not None
             and not self.host_regex.match(other.host)

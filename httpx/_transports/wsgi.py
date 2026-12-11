@@ -111,10 +111,17 @@ class WSGITransport(BaseTransport):
             "REMOTE_ADDR": self.remote_addr,
         }
         for header_key, header_value in request.headers.raw:
-            key = header_key.decode("ascii").upper().replace("-", "_")
+            if b"_" in header_key:
+                continue
+            key = header_key.decode("latin-1").upper().replace("-", "_")
             if key not in ("CONTENT_TYPE", "CONTENT_LENGTH"):
                 key = "HTTP_" + key
-            environ[key] = header_value.decode("ascii")
+            decoded_val = header_value.decode("latin-1")
+            if key in environ:
+                sep = "; " if key == "HTTP_COOKIE" else ", "
+                environ[key] = f"{environ[key]}{sep}{decoded_val}"
+            else:
+                environ[key] = decoded_val
 
         seen_status = None
         seen_response_headers = None
@@ -142,7 +149,7 @@ class WSGITransport(BaseTransport):
 
         status_code = int(seen_status.split()[0])
         headers = [
-            (key.encode("ascii"), value.encode("ascii"))
+            (key.encode("latin-1"), value.encode("latin-1"))
             for key, value in seen_response_headers
         ]
 

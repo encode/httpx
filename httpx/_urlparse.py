@@ -124,11 +124,12 @@ URL_REGEX = re.compile(
 # :{port}        (optional)
 AUTHORITY_REGEX = re.compile(
     (
-        r"(?:(?P<userinfo>{userinfo})@)?" r"(?P<host>{host})" r":?(?P<port>{port})?"
+        r"(?:(?P<userinfo>{userinfo})@)?"
+        r"(?P<host>{host})"
+        r"(?::(?P<port>{port}))?\Z"
     ).format(
         userinfo=".*",  # Any character sequence.
-        host="(\\[.*\\]|[^:@]*)",  # Either any character sequence excluding ':' or '@',
-        # or an IPv6 address enclosed within square brackets.
+        host="(\\[[^\\[\\]]*\\]|[^:@\\[\\]]*)",  # IPv6 in [...] or host
         port=".*",  # Any character sequence.
     )
 )
@@ -144,7 +145,7 @@ COMPONENT_REGEX = {
     "query": re.compile("[^#]*"),
     "fragment": re.compile(".*"),
     "userinfo": re.compile("[^@]*"),
-    "host": re.compile("(\\[.*\\]|[^:]*)"),
+    "host": re.compile("(\\[[^\\[\\]]*\\]|[^:\\[\\]]*)"),
     "port": re.compile(".*"),
 }
 
@@ -239,7 +240,11 @@ def urlparse(url: str = "", **kwargs: str | None) -> ParseResult:
     # Replace "netloc" with "host and "port".
     if "netloc" in kwargs:
         netloc = kwargs.pop("netloc") or ""
-        kwargs["host"], _, kwargs["port"] = netloc.partition(":")
+        netloc_match = AUTHORITY_REGEX.match(netloc)
+        if netloc_match is None or netloc_match.group("userinfo") is not None:
+            raise InvalidURL(f"Invalid netloc: {netloc!r}")
+        kwargs["host"] = netloc_match.group("host") or ""
+        kwargs["port"] = netloc_match.group("port")
 
     # Replace "username" and/or "password" with "userinfo".
     if "username" in kwargs or "password" in kwargs:
@@ -301,9 +306,16 @@ def urlparse(url: str = "", **kwargs: str | None) -> ParseResult:
     query = kwargs.get("query", url_dict["query"])
     frag = kwargs.get("fragment", url_dict["fragment"])
 
-    # The AUTHORITY_REGEX will always match, but may have empty components.
+    if (
+        authority
+        and "\\" in authority
+        and scheme.lower() in ("http", "https", "ws", "wss", "ftp", "")
+    ):
+        raise InvalidURL("Invalid backslash character in URL authority")
+
     authority_match = AUTHORITY_REGEX.match(authority)
-    assert authority_match is not None
+    if authority_match is None:
+        raise InvalidURL(f"Invalid URL authority: {authority!r}")
     authority_dict = authority_match.groupdict()
 
     # * 'userinfo' and 'host' may be empty strings.
@@ -370,11 +382,14 @@ def encode_host(host: str) -> str:
         # [RFC3513] or later, is distinguished by enclosing the IP literal
         # within square brackets ("[" and "]").  This is the only place where
         # square bracket characters are allowed in the URI syntax."
+        ipv6_literal = host[1:-1]
+        if "%" in ipv6_literal:
+            raise InvalidURL(f"Invalid IPv6 address: {host!r}")
         try:
-            ipaddress.IPv6Address(host[1:-1])
+            ipaddress.IPv6Address(ipv6_literal)
         except ipaddress.AddressValueError:
             raise InvalidURL(f"Invalid IPv6 address: {host!r}")
-        return host[1:-1]
+        return ipv6_literal
 
     elif host.isascii():
         # Regular ASCII hostnames
@@ -382,7 +397,7 @@ def encode_host(host: str) -> str:
         # From https://datatracker.ietf.org/doc/html/rfc3986/#section-3.2.2
         #
         # reg-name    = *( unreserved / pct-encoded / sub-delims )
-        WHATWG_SAFE = '"`{}%|\\'
+        WHATWG_SAFE = '"`{}%|'
         return quote(host.lower(), safe=SUB_DELIMS + WHATWG_SAFE)
 
     # IDNA hostnames
@@ -405,9 +420,13 @@ def normalize_port(port: str | int | None, scheme: str) -> int | None:
     if port is None or port == "":
         return None
 
-    try:
-        port_as_int = int(port)
-    except ValueError:
+    if isinstance(port, bool) or (
+        isinstance(port, str) and not (port.isdigit() and port.isascii())
+    ):
+        raise InvalidURL(f"Invalid port: {port!r}")
+
+    port_as_int = int(port)
+    if port_as_int < 0:
         raise InvalidURL(f"Invalid port: {port!r}")
 
     # See https://url.spec.whatwg.org/#url-miscellaneous

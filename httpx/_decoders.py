@@ -32,9 +32,44 @@ try:
 except ImportError:  # pragma: no cover
     zstandard = None  # type: ignore
 
+MAX_CONTENT_ENCODINGS = 5
+DEFAULT_DECODE_CHUNK_SIZE = 65_536
+MAX_DECOMPRESSED_SIZE = 64 * 1024 * 1024
+_FEED_SLICE_SIZE = 4_096
+
+
+def _validate_max_length(max_length: int | None) -> None:
+    if max_length is not None and max_length <= 0:
+        raise ValueError("max_length must be a positive integer.")
+
+
+def _drain_bounded(
+    initial: bytes,
+    step_fn: typing.Callable[[int], bytes],
+    has_more_fn: typing.Callable[[], bool],
+) -> bytes:
+    parts: list[bytes] = []
+    total = len(initial)
+    if total > MAX_DECOMPRESSED_SIZE:
+        raise DecodingError("Decompressed content exceeds maximum allowed size.")
+    if initial:
+        parts.append(initial)
+    while has_more_fn():
+        chunk = step_fn(DEFAULT_DECODE_CHUNK_SIZE)
+        total += len(chunk)
+        if total > MAX_DECOMPRESSED_SIZE:
+            raise DecodingError("Decompressed content exceeds maximum allowed size.")
+        if chunk:
+            parts.append(chunk)
+    return b"".join(parts)
+
 
 class ContentDecoder:
-    def decode(self, data: bytes) -> bytes:
+    @property
+    def has_unconsumed_data(self) -> bool:
+        return False  # pragma: no cover
+
+    def decode(self, data: bytes, max_length: int | None = None) -> bytes:
         raise NotImplementedError()  # pragma: no cover
 
     def flush(self) -> bytes:
@@ -46,11 +81,33 @@ class IdentityDecoder(ContentDecoder):
     Handle unencoded data.
     """
 
-    def decode(self, data: bytes) -> bytes:
-        return data
+    def __init__(self) -> None:
+        self._unconsumed = b""
+
+    @property
+    def has_unconsumed_data(self) -> bool:
+        return bool(self._unconsumed)
+
+    def decode(self, data: bytes, max_length: int | None = None) -> bytes:
+        _validate_max_length(max_length)
+        if max_length is None:
+            if not self._unconsumed:
+                return data
+            combined = self._unconsumed + data
+            self._unconsumed = b""
+            return combined
+
+        combined = self._unconsumed + data if self._unconsumed else data
+        out = combined[:max_length]
+        self._unconsumed = combined[max_length:]
+        return out
 
     def flush(self) -> bytes:
-        return b""
+        if not self._unconsumed:
+            return b""
+        out = self._unconsumed
+        self._unconsumed = b""
+        return out
 
 
 class DeflateDecoder(ContentDecoder):
@@ -64,22 +121,52 @@ class DeflateDecoder(ContentDecoder):
         self.first_attempt = True
         self.decompressor = zlib.decompressobj()
 
-    def decode(self, data: bytes) -> bytes:
+    @property
+    def has_unconsumed_data(self) -> bool:
+        return bool(self.decompressor.unconsumed_tail)
+
+    def _decode_step(self, data: bytes, max_length: int) -> bytes:
+        tail = self.decompressor.unconsumed_tail
+        buf = (tail + data) if (tail and data) else (data or tail)
+        if not buf:
+            return b""
         was_first_attempt = self.first_attempt
         self.first_attempt = False
         try:
-            return self.decompressor.decompress(data)
+            return self.decompressor.decompress(buf, max_length)
         except zlib.error as exc:
             if was_first_attempt:
                 self.decompressor = zlib.decompressobj(-zlib.MAX_WBITS)
-                return self.decode(data)
+                try:
+                    return self.decompressor.decompress(buf, max_length)
+                except zlib.error as inner_exc:
+                    raise DecodingError(str(inner_exc)) from inner_exc
             raise DecodingError(str(exc)) from exc
 
+    def decode(self, data: bytes, max_length: int | None = None) -> bytes:
+        _validate_max_length(max_length)
+        if max_length is not None:
+            return self._decode_step(data, max_length)
+        first = self._decode_step(data, DEFAULT_DECODE_CHUNK_SIZE)
+        return _drain_bounded(
+            first,
+            lambda n: self._decode_step(b"", n),
+            lambda: self.has_unconsumed_data,
+        )
+
     def flush(self) -> bytes:
+        drained = _drain_bounded(
+            b"",
+            lambda n: self._decode_step(b"", n),
+            lambda: self.has_unconsumed_data,
+        )
         try:
-            return self.decompressor.flush()
+            tail = self.decompressor.flush(DEFAULT_DECODE_CHUNK_SIZE)
         except zlib.error as exc:  # pragma: no cover
             raise DecodingError(str(exc)) from exc
+        if len(drained) + len(tail) > MAX_DECOMPRESSED_SIZE:  # pragma: no cover
+            raise DecodingError("Decompressed content exceeds maximum allowed size.")
+        return drained + tail if drained else tail
 
 
 class GZipDecoder(ContentDecoder):
@@ -92,17 +179,44 @@ class GZipDecoder(ContentDecoder):
     def __init__(self) -> None:
         self.decompressor = zlib.decompressobj(zlib.MAX_WBITS | 16)
 
-    def decode(self, data: bytes) -> bytes:
+    @property
+    def has_unconsumed_data(self) -> bool:
+        return bool(self.decompressor.unconsumed_tail)
+
+    def _decode_step(self, data: bytes, max_length: int) -> bytes:
+        tail = self.decompressor.unconsumed_tail
+        buf = (tail + data) if (tail and data) else (data or tail)
+        if not buf:
+            return b""
         try:
-            return self.decompressor.decompress(data)
+            return self.decompressor.decompress(buf, max_length)
         except zlib.error as exc:
             raise DecodingError(str(exc)) from exc
 
+    def decode(self, data: bytes, max_length: int | None = None) -> bytes:
+        _validate_max_length(max_length)
+        if max_length is not None:
+            return self._decode_step(data, max_length)
+        first = self._decode_step(data, DEFAULT_DECODE_CHUNK_SIZE)
+        return _drain_bounded(
+            first,
+            lambda n: self._decode_step(b"", n),
+            lambda: self.has_unconsumed_data,
+        )
+
     def flush(self) -> bytes:
+        drained = _drain_bounded(
+            b"",
+            lambda n: self._decode_step(b"", n),
+            lambda: self.has_unconsumed_data,
+        )
         try:
-            return self.decompressor.flush()
+            tail = self.decompressor.flush(DEFAULT_DECODE_CHUNK_SIZE)
         except zlib.error as exc:  # pragma: no cover
             raise DecodingError(str(exc)) from exc
+        if len(drained) + len(tail) > MAX_DECOMPRESSED_SIZE:  # pragma: no cover
+            raise DecodingError("Decompressed content exceeds maximum allowed size.")
+        return drained + tail if drained else tail
 
 
 class BrotliDecoder(ContentDecoder):
@@ -125,35 +239,102 @@ class BrotliDecoder(ContentDecoder):
 
         self.decompressor = brotli.Decompressor()
         self.seen_data = False
-        self._decompress: typing.Callable[[bytes], bytes]
+        self._unconsumed = b""
+        self._pending_output = False
+        self._supports_limit: bool | None = None
+        self._decompress_fn: typing.Callable[..., bytes]
         if hasattr(self.decompressor, "decompress"):
             # The 'brotlicffi' package.
-            self._decompress = self.decompressor.decompress  # pragma: no cover
+            self._decompress_fn = self.decompressor.decompress  # pragma: no cover
         else:
             # The 'brotli' package.
-            self._decompress = self.decompressor.process  # pragma: no cover
+            self._decompress_fn = self.decompressor.process  # pragma: no cover
 
-    def decode(self, data: bytes) -> bytes:
-        if not data:
+    def _can_accept_more_data(self) -> bool:
+        fn = getattr(self.decompressor, "can_accept_more_data", None)
+        return True if fn is None else bool(fn())
+
+    def _is_finished(self) -> bool:
+        fn = getattr(self.decompressor, "is_finished", None)
+        return False if fn is None else bool(fn())
+
+    @property
+    def has_unconsumed_data(self) -> bool:
+        return (
+            bool(self._unconsumed)
+            or self._pending_output
+            or not self._can_accept_more_data()
+        )
+
+    def _decode_step(self, data: bytes, max_length: int) -> bytes:
+        if data:
+            self._unconsumed += data
+        if (
+            not self._unconsumed
+            and not self._pending_output
+            and self._can_accept_more_data()
+        ):
             return b""
         self.seen_data = True
+
         try:
-            return self._decompress(data)
+            if self._supports_limit is not False:
+                try:
+                    if not self._can_accept_more_data() or not self._unconsumed:
+                        out = self._decompress_fn(b"", output_buffer_limit=max_length)
+                    else:
+                        feed = self._unconsumed
+                        self._unconsumed = b""
+                        out = self._decompress_fn(feed, output_buffer_limit=max_length)
+                    self._supports_limit = True
+                    if out:
+                        self._pending_output = not self._is_finished()
+                    else:
+                        self._pending_output = not self._can_accept_more_data()
+                    return out
+                except TypeError:  # pragma: no cover
+                    self._supports_limit = False
+                    self._pending_output = False
+
+            # Fallback for older brotli/brotlicffi releases without output_buffer_limit
+            chunks: list[bytes] = []  # pragma: no cover
+            produced = 0  # pragma: no cover
+            while self._unconsumed and produced < max_length:  # pragma: no cover
+                piece = self._unconsumed[:_FEED_SLICE_SIZE]
+                self._unconsumed = self._unconsumed[_FEED_SLICE_SIZE:]
+                chunk = self._decompress_fn(piece)
+                if chunk:
+                    chunks.append(chunk)
+                    produced += len(chunk)
+            return b"".join(chunks)  # pragma: no cover
         except brotli.error as exc:
             raise DecodingError(str(exc)) from exc
+
+    def decode(self, data: bytes, max_length: int | None = None) -> bytes:
+        _validate_max_length(max_length)
+        if not data and not self.has_unconsumed_data:
+            return b""
+        if max_length is not None:
+            return self._decode_step(data, max_length)
+        first = self._decode_step(data, DEFAULT_DECODE_CHUNK_SIZE)
+        return _drain_bounded(
+            first,
+            lambda n: self._decode_step(b"", n),
+            lambda: self.has_unconsumed_data,
+        )
 
     def flush(self) -> bytes:
         if not self.seen_data:
             return b""
+        drained = _drain_bounded(
+            b"",
+            lambda n: self._decode_step(b"", n),
+            lambda: self.has_unconsumed_data,
+        )
         try:
             if hasattr(self.decompressor, "finish"):
-                # Only available in the 'brotlicffi' package.
-
-                # As the decompressor decompresses eagerly, this
-                # will never actually emit any data. However, it will potentially throw
-                # errors if a truncated or damaged data stream has been used.
                 self.decompressor.finish()  # pragma: no cover
-            return b""
+            return drained
         except brotli.error as exc:  # pragma: no cover
             raise DecodingError(str(exc)) from exc
 
@@ -176,28 +357,65 @@ class ZStandardDecoder(ContentDecoder):
 
         self.decompressor = zstandard.ZstdDecompressor().decompressobj()
         self.seen_data = False
+        self._unconsumed = b""
 
-    def decode(self, data: bytes) -> bytes:
+    @property
+    def has_unconsumed_data(self) -> bool:
+        return bool(self._unconsumed)
+
+    def _decode_step(self, data: bytes, max_length: int) -> bytes:
         assert zstandard is not None
+        if data:
+            self._unconsumed += data
+        if not self._unconsumed:
+            return b""
         self.seen_data = True
         output = io.BytesIO()
         try:
-            output.write(self.decompressor.decompress(data))
-            while self.decompressor.eof and self.decompressor.unused_data:
-                unused_data = self.decompressor.unused_data
-                self.decompressor = zstandard.ZstdDecompressor().decompressobj()
-                output.write(self.decompressor.decompress(unused_data))
+            while self._unconsumed and output.tell() < max_length:
+                piece = self._unconsumed[:_FEED_SLICE_SIZE]
+                self._unconsumed = self._unconsumed[_FEED_SLICE_SIZE:]
+                output.write(self.decompressor.decompress(piece))
+                if self.decompressor.eof:
+                    if self.decompressor.unused_data:
+                        self._unconsumed = (
+                            self.decompressor.unused_data + self._unconsumed
+                        )
+                    if self._unconsumed:
+                        self.decompressor = zstandard.ZstdDecompressor().decompressobj()
         except zstandard.ZstdError as exc:
             raise DecodingError(str(exc)) from exc
         return output.getvalue()
 
+    def decode(self, data: bytes, max_length: int | None = None) -> bytes:
+        _validate_max_length(max_length)
+        if not data and not self._unconsumed:
+            self.seen_data = True
+            return b""
+        if max_length is not None:
+            return self._decode_step(data, max_length)
+        first = self._decode_step(data, DEFAULT_DECODE_CHUNK_SIZE)
+        return _drain_bounded(
+            first,
+            lambda n: self._decode_step(b"", n),
+            lambda: self.has_unconsumed_data,
+        )
+
     def flush(self) -> bytes:
         if not self.seen_data:
             return b""
+        drained = _drain_bounded(
+            b"",
+            lambda n: self._decode_step(b"", n),
+            lambda: self.has_unconsumed_data,
+        )
         ret = self.decompressor.flush()  # note: this is a no-op
         if not self.decompressor.eof:
             raise DecodingError("Zstandard data is incomplete")  # pragma: no cover
-        return bytes(ret)
+        tail = bytes(ret)
+        if len(drained) + len(tail) > MAX_DECOMPRESSED_SIZE:  # pragma: no cover
+            raise DecodingError("Decompressed content exceeds maximum allowed size.")
+        return drained + tail if drained else tail
 
 
 class MultiDecoder(ContentDecoder):
@@ -210,19 +428,84 @@ class MultiDecoder(ContentDecoder):
         'children' should be a sequence of decoders in the order in which
         each was applied.
         """
+        if len(children) > MAX_CONTENT_ENCODINGS:
+            raise DecodingError(
+                f"Too many content encodings: {len(children)} "
+                f"exceeds maximum of {MAX_CONTENT_ENCODINGS}."
+            )
         # Note that we reverse the order for decoding.
         self.children = list(reversed(children))
+        self._stage_flushed = [False] * len(self.children)
 
-    def decode(self, data: bytes) -> bytes:
-        for child in self.children:
-            data = child.decode(data)
-        return data
+    @property
+    def has_unconsumed_data(self) -> bool:
+        return any(child.has_unconsumed_data for child in self.children)
+
+    def _pull_stage(
+        self, stage: int, step_size: int, root_input: list[bytes], flushing: bool
+    ) -> bytes:
+        child = self.children[stage]
+        if stage == 0:
+            if root_input[0]:
+                raw = root_input[0]
+                root_input[0] = b""
+                out = child.decode(raw, max_length=step_size)
+                if out:
+                    return out
+            while child.has_unconsumed_data:
+                out = child.decode(b"", max_length=step_size)
+                if out:
+                    return out
+            if flushing and not self._stage_flushed[0]:
+                self._stage_flushed[0] = True
+                return child.flush()
+            return b""
+
+        while True:
+            if child.has_unconsumed_data:
+                out = child.decode(b"", max_length=step_size)
+                if out:
+                    return out
+            upstream = self._pull_stage(stage - 1, step_size, root_input, flushing)
+            if upstream:
+                out = child.decode(upstream, max_length=step_size)
+                if out:
+                    return out
+                continue
+            if flushing and not self._stage_flushed[stage]:
+                self._stage_flushed[stage] = True
+                return child.flush()
+            return b""
+
+    def decode(self, data: bytes, max_length: int | None = None) -> bytes:
+        _validate_max_length(max_length)
+        if not self.children:
+            return data
+        last = len(self.children) - 1
+        root_input = [data]
+        if max_length is not None:
+            return self._pull_stage(last, max_length, root_input, flushing=False)
+
+        first = self._pull_stage(
+            last, DEFAULT_DECODE_CHUNK_SIZE, root_input, flushing=False
+        )
+        return _drain_bounded(
+            first,
+            lambda n: self._pull_stage(last, n, root_input, flushing=False),
+            lambda: bool(root_input[0]) or self.has_unconsumed_data,
+        )
 
     def flush(self) -> bytes:
-        data = b""
-        for child in self.children:
-            data = child.decode(data) + child.flush()
-        return data
+        if not self.children:
+            return b""
+        self._stage_flushed = [False] * len(self.children)
+        last = len(self.children) - 1
+        root_input = [b""]
+        return _drain_bounded(
+            b"",
+            lambda n: self._pull_stage(last, n, root_input, flushing=True),
+            lambda: self.has_unconsumed_data or not all(self._stage_flushed),
+        )
 
 
 class ByteChunker:

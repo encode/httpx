@@ -12,6 +12,9 @@ from http.cookiejar import Cookie, CookieJar
 
 from ._content import ByteStream, UnattachedStream, encode_request, encode_response
 from ._decoders import (
+    DEFAULT_DECODE_CHUNK_SIZE,
+    MAX_CONTENT_ENCODINGS,
+    MAX_DECOMPRESSED_SIZE,
     SUPPORTED_DECODERS,
     ByteChunker,
     ContentDecoder,
@@ -23,6 +26,7 @@ from ._decoders import (
 )
 from ._exceptions import (
     CookieConflict,
+    DecodingError,
     HTTPStatusError,
     RequestNotRead,
     ResponseNotRead,
@@ -64,11 +68,24 @@ def _is_known_encoding(encoding: str) -> bool:
     return True
 
 
+def _validate_header_key_bytes(raw_key: bytes) -> bytes:
+    if not raw_key or any(b in raw_key for b in (0x00, 0x09, 0x0A, 0x0D, 0x20, 0x3A)):
+        raise ValueError(f"Invalid HTTP header name: {raw_key!r}")
+    return raw_key
+
+
+def _validate_header_value_bytes(raw_value: bytes) -> bytes:
+    if any(b in raw_value for b in (0x00, 0x0A, 0x0D)):
+        raise ValueError(f"Invalid HTTP header value: {raw_value!r}")
+    return raw_value
+
+
 def _normalize_header_key(key: str | bytes, encoding: str | None = None) -> bytes:
     """
     Coerce str/bytes into a strictly byte-wise HTTP header key.
     """
-    return key if isinstance(key, bytes) else key.encode(encoding or "ascii")
+    raw = key if isinstance(key, bytes) else key.encode(encoding or "ascii")
+    return _validate_header_key_bytes(raw)
 
 
 def _normalize_header_value(value: str | bytes, encoding: str | None = None) -> bytes:
@@ -76,10 +93,10 @@ def _normalize_header_value(value: str | bytes, encoding: str | None = None) -> 
     Coerce str/bytes into a strictly byte-wise HTTP header value.
     """
     if isinstance(value, bytes):
-        return value
+        return _validate_header_value_bytes(value)
     if not isinstance(value, str):
         raise TypeError(f"Header value must be str or bytes, not {type(value)}")
-    return value.encode(encoding or "ascii")
+    return _validate_header_value_bytes(value.encode(encoding or "ascii"))
 
 
 def _parse_content_type_charset(content_type: str) -> str | None:
@@ -306,8 +323,10 @@ class Headers(typing.MutableMapping[str, str]):
         Set the header `key` to `value`, removing any duplicate entries.
         Retains insertion order.
         """
-        set_key = key.encode(self._encoding or "utf-8")
-        set_value = value.encode(self._encoding or "utf-8")
+        set_key = _validate_header_key_bytes(key.encode(self._encoding or "utf-8"))
+        set_value = _validate_header_value_bytes(
+            value.encode(self._encoding or "utf-8")
+        )
         lookup_key = set_key.lower()
 
         found_indexes = [
@@ -495,7 +514,7 @@ class Request:
 
     def __repr__(self) -> str:
         class_name = self.__class__.__name__
-        url = str(self.url)
+        url = self.url._masked_str()
         return f"<{class_name}({self.method!r}, {url!r})>"
 
     def __getstate__(self) -> dict[str, typing.Any]:
@@ -704,6 +723,12 @@ class Response:
         if not hasattr(self, "_decoder"):
             decoders: list[ContentDecoder] = []
             values = self.headers.get_list("content-encoding", split_commas=True)
+            if len(values) > MAX_CONTENT_ENCODINGS:
+                raise DecodingError(
+                    f"Too many Content-Encoding headers: {len(values)} "
+                    f"exceeds maximum of {MAX_CONTENT_ENCODINGS}.",
+                    request=self._request,
+                )
             for value in values:
                 value = value.strip().lower()
                 try:
@@ -878,7 +903,19 @@ class Response:
         Read and return the response content.
         """
         if not hasattr(self, "_content"):
-            self._content = b"".join(self.iter_bytes())
+            is_compressed = not isinstance(self._get_content_decoder(), IdentityDecoder)
+            parts: list[bytes] = []
+            total = 0
+            for part in self.iter_bytes():
+                total += len(part)
+                if is_compressed and total > MAX_DECOMPRESSED_SIZE:
+                    self.close()
+                    raise DecodingError(
+                        "Decompressed response content exceeds maximum allowed size.",
+                        request=self._request,
+                    )
+                parts.append(part)
+            self._content = b"".join(parts)
         return self._content
 
     def iter_bytes(self, chunk_size: int | None = None) -> typing.Iterator[bytes]:
@@ -893,11 +930,20 @@ class Response:
         else:
             decoder = self._get_content_decoder()
             chunker = ByteChunker(chunk_size=chunk_size)
+            decode_max_length = (
+                chunk_size
+                if chunk_size is not None and chunk_size > 0
+                else DEFAULT_DECODE_CHUNK_SIZE
+            )
             with request_context(request=self._request):
                 for raw_bytes in self.iter_raw():
-                    decoded = decoder.decode(raw_bytes)
+                    decoded = decoder.decode(raw_bytes, max_length=decode_max_length)
                     for chunk in chunker.decode(decoded):
                         yield chunk
+                    while decoder.has_unconsumed_data:
+                        decoded = decoder.decode(b"", max_length=decode_max_length)
+                        for chunk in chunker.decode(decoded):
+                            yield chunk
                 decoded = decoder.flush()
                 for chunk in chunker.decode(decoded):
                     yield chunk  # pragma: no cover
@@ -976,7 +1022,19 @@ class Response:
         Read and return the response content.
         """
         if not hasattr(self, "_content"):
-            self._content = b"".join([part async for part in self.aiter_bytes()])
+            is_compressed = not isinstance(self._get_content_decoder(), IdentityDecoder)
+            parts: list[bytes] = []
+            total = 0
+            async for part in self.aiter_bytes():
+                total += len(part)
+                if is_compressed and total > MAX_DECOMPRESSED_SIZE:
+                    await self.aclose()
+                    raise DecodingError(
+                        "Decompressed response content exceeds maximum allowed size.",
+                        request=self._request,
+                    )
+                parts.append(part)
+            self._content = b"".join(parts)
         return self._content
 
     async def aiter_bytes(
@@ -993,11 +1051,20 @@ class Response:
         else:
             decoder = self._get_content_decoder()
             chunker = ByteChunker(chunk_size=chunk_size)
+            decode_max_length = (
+                chunk_size
+                if chunk_size is not None and chunk_size > 0
+                else DEFAULT_DECODE_CHUNK_SIZE
+            )
             with request_context(request=self._request):
                 async for raw_bytes in self.aiter_raw():
-                    decoded = decoder.decode(raw_bytes)
+                    decoded = decoder.decode(raw_bytes, max_length=decode_max_length)
                     for chunk in chunker.decode(decoded):
                         yield chunk
+                    while decoder.has_unconsumed_data:
+                        decoded = decoder.decode(b"", max_length=decode_max_length)
+                        for chunk in chunker.decode(decoded):
+                            yield chunk
                 decoded = decoder.flush()
                 for chunk in chunker.decode(decoded):
                     yield chunk  # pragma: no cover
