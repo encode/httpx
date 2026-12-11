@@ -11,6 +11,19 @@ import zstandard as zstd
 import httpx
 
 
+@pytest.mark.parametrize("separate_fields", [False, True])
+def test_content_encoding_layer_limit(separate_fields: bool) -> None:
+    def headers(layer_count: int) -> list[tuple[str, str]]:
+        values = ["identity"] * layer_count
+        if not separate_fields:
+            values = [", ".join(values)]
+        return [("Content-Encoding", value) for value in values]
+
+    assert httpx.Response(200, headers=headers(5), content=b"ok").content == b"ok"
+    with pytest.raises(httpx.DecodingError, match="Too many Content-Encoding layers"):
+        httpx.Response(200, headers=headers(6), content=b"ok")
+
+
 def test_deflate():
     """
     Deflate encoding may use either 'zlib' or 'deflate' in the wild.

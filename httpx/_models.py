@@ -23,6 +23,7 @@ from ._decoders import (
 )
 from ._exceptions import (
     CookieConflict,
+    DecodingError,
     HTTPStatusError,
     RequestNotRead,
     ResponseNotRead,
@@ -702,9 +703,13 @@ class Response:
         content, depending on the Content-Encoding used in the response.
         """
         if not hasattr(self, "_decoder"):
+            values = self.headers.get_list("content-encoding")
+            # Bound the number of layers before splitting values or creating decoders.
+            if sum(value.count(",") + 1 for value in values) > 5:
+                raise DecodingError("Too many Content-Encoding layers")
+
             decoders: list[ContentDecoder] = []
-            values = self.headers.get_list("content-encoding", split_commas=True)
-            for value in values:
+            for value in (item for field in values for item in field.split(",")):
                 value = value.strip().lower()
                 try:
                     decoder_cls = SUPPORTED_DECODERS[value]
