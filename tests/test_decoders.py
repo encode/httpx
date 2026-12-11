@@ -12,8 +12,8 @@ import httpx
 
 
 @pytest.mark.parametrize("separate_fields", [False, True])
-def test_content_encoding_layer_limit(separate_fields):
-    def headers(layer_count):
+def test_content_encoding_layer_limit(separate_fields: bool) -> None:
+    def headers(layer_count: int) -> list[tuple[str, str]]:
         values = ["identity"] * layer_count
         if not separate_fields:
             values = [", ".join(values)]
