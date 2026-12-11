@@ -555,6 +555,12 @@ class BaseClient:
                 # away from the origin. (Except for direct HTTP to HTTPS redirects.)
                 headers.pop("Authorization", None)
 
+            # Strip Proxy-Authorization headers when responses are redirected
+            # away from the origin. Proxy credentials only apply to the proxy
+            # that was selected for the original origin, and the new origin may
+            # be routed through a different proxy, or through no proxy at all.
+            headers.pop("Proxy-Authorization", None)
+
             # Update the Host header.
             headers["Host"] = url.netloc.decode("ascii")
 
