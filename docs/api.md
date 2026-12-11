@@ -87,6 +87,9 @@
 * `def .aclose()` - **None**
 * `def .anext()` - **Response**
 
+When a response iterator is given a `chunk_size`, it must be a positive integer.
+Zero and negative sizes raise `ValueError` without consuming the response stream.
+
 ## `Request`
 
 *An HTTP request. Can be constructed explicitly for more control over exactly
