@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from httpx._urlparse import urlparse
+import httpx
 
 # URL test cases from...
 # https://github.com/web-platform-tests/wpt/blob/master/url/resources/urltestdata.json
@@ -27,20 +27,29 @@ def test_urlparse(test_case):
         # Anyone know what's going on here?
         return
 
-    p = urlparse(test_case["href"])
+    p = httpx.URL(test_case["href"])
 
     # Test cases include the protocol with the trailing ":"
     protocol = p.scheme + ":"
     # Include the square brackets for IPv6 addresses.
-    hostname = f"[{p.host}]" if ":" in p.host else p.host
+    host = p.raw_host.decode("ascii")
+    hostname = f"[{host}]" if ":" in host else host
     # The test cases use a string representation of the port.
     port = "" if p.port is None else str(p.port)
-    # I have nothing to say about this one.
-    path = p.path
+    # The public URL decodes percent-escapes in `.path`; `raw_path` keeps
+    # the literal form the WHATWG cases assert (and includes the query).
+    path = p.raw_path.decode("ascii").split("?", 1)[0]
+    if path == "/" and test_case["pathname"] == "":
+        # The public URL normalizes an empty path to "/".
+        path = ""
     # The 'search' and 'hash' components in the whatwg tests are semantic, not literal.
     # Our parsing differentiates between no query/hash and empty-string query/hash.
-    search = "" if p.query in (None, "") else "?" + str(p.query)
-    hash = "" if p.fragment in (None, "") else "#" + str(p.fragment)
+    query = p.query.decode("ascii")
+    search = "" if query == "" else "?" + query
+    # The public URL decodes percent-escapes in `.fragment`; recover the
+    # literal fragment from the serialized URL.
+    fragment = str(p).split("#", 1)[1] if "#" in str(p) else ""
+    hash = "" if fragment == "" else "#" + fragment
 
     # URL hostnames are case-insensitive.
     # We normalize these, unlike the WHATWG test cases.
