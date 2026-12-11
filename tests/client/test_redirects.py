@@ -289,6 +289,24 @@ def test_cross_domain_redirect_with_auth():
     assert "authorization" not in response.json()["headers"]
 
 
+def test_cross_domain_redirect_with_proxy_auth_header():
+    client = httpx.Client(transport=httpx.MockTransport(redirects))
+    url = "https://example.com/cross_domain"
+    headers = {"Proxy-Authorization": "abc"}
+    response = client.get(url, headers=headers, follow_redirects=True)
+    assert response.url == "https://example.org/cross_domain_target"
+    assert "proxy-authorization" not in response.json()["headers"]
+
+
+def test_cross_domain_https_redirect_with_proxy_auth_header():
+    client = httpx.Client(transport=httpx.MockTransport(redirects))
+    url = "http://example.org/cross_domain"
+    headers = {"Proxy-Authorization": "abc"}
+    response = client.get(url, headers=headers, follow_redirects=True)
+    assert response.url == "https://example.org/cross_domain_target"
+    assert "proxy-authorization" not in response.json()["headers"]
+
+
 def test_same_domain_redirect():
     client = httpx.Client(transport=httpx.MockTransport(redirects))
     url = "https://example.org/cross_domain"
