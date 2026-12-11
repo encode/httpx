@@ -12,6 +12,15 @@ from ._utils import primitive_value_to_str
 __all__ = ["URL", "QueryParams"]
 
 
+def _decode_idna_label(label: str) -> str:
+    if not label.startswith("xn--"):
+        return label
+    try:
+        return idna.decode(label)
+    except idna.IDNAError:
+        return label
+
+
 class URL:
     """
     url = httpx.URL("HTTPS://jo%40email.com:a%20secret@müller.de:1234/pa%20th?search=ab#anchorlink")
@@ -187,8 +196,8 @@ class URL:
         """
         host: str = self._uri_reference.host
 
-        if host.startswith("xn--"):
-            host = idna.decode(host)
+        if "xn--" in host:
+            host = ".".join(_decode_idna_label(label) for label in host.split("."))
 
         return host
 
@@ -374,7 +383,7 @@ class URL:
     def __str__(self) -> str:
         return str(self._uri_reference)
 
-    def __repr__(self) -> str:
+    def _masked_str(self) -> str:
         scheme, userinfo, host, port, path, query, fragment = self._uri_reference
 
         if ":" in userinfo:
@@ -388,7 +397,7 @@ class URL:
                 f":{port}" if port is not None else "",
             ]
         )
-        url = "".join(
+        return "".join(
             [
                 f"{self.scheme}:" if scheme else "",
                 f"//{authority}" if authority else "",
@@ -398,7 +407,8 @@ class URL:
             ]
         )
 
-        return f"{self.__class__.__name__}({url!r})"
+    def __repr__(self) -> str:
+        return f"{self.__class__.__name__}({self._masked_str()!r})"
 
     @property
     def raw(self) -> tuple[bytes, bytes, int, bytes]:  # pragma: nocover

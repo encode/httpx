@@ -188,12 +188,22 @@ class DigestAuth(Auth):
         self._username = to_bytes(username)
         self._password = to_bytes(password)
         self._last_challenge: _DigestAuthChallenge | None = None
+        self._challenges_by_origin: dict[
+            tuple[str, str, int | None], _DigestAuthChallenge
+        ] = {}
         self._nonce_count = 1
 
+    @staticmethod
+    def _origin_key(url: typing.Any) -> tuple[str, str, int | None]:
+        default_port = {"http": 80, "https": 443, "ws": 80, "wss": 443}.get(url.scheme)
+        return (url.scheme, url.host, url.port or default_port)
+
     def auth_flow(self, request: Request) -> typing.Generator[Request, Response, None]:
-        if self._last_challenge:
+        origin = self._origin_key(request.url)
+        cached_challenge = self._challenges_by_origin.get(origin)
+        if cached_challenge is not None:
             request.headers["Authorization"] = self._build_auth_header(
-                request, self._last_challenge
+                request, cached_challenge
             )
 
         response = yield request
@@ -203,6 +213,18 @@ class DigestAuth(Auth):
             # need to build an authenticated request.
             return
 
+        if response._request is not None:
+            resp_origin = self._origin_key(response._request.url)
+            is_same_host_https_upgrade = (
+                origin[0] == "http"
+                and resp_origin[0] == "https"
+                and origin[1] == resp_origin[1]
+                and origin[2] == 80
+                and resp_origin[2] == 443
+            )
+            if resp_origin != origin and not is_same_host_https_upgrade:
+                return
+
         for auth_header in response.headers.get_list("www-authenticate"):
             if auth_header.lower().startswith("digest "):
                 break
@@ -211,12 +233,17 @@ class DigestAuth(Auth):
             # header, then we don't need to build an authenticated request.
             return
 
-        self._last_challenge = self._parse_challenge(request, response, auth_header)
+        challenge = self._parse_challenge(request, response, auth_header)
+        self._last_challenge = challenge
+        target_origin = (
+            self._origin_key(response._request.url)
+            if response._request is not None
+            else origin
+        )
+        self._challenges_by_origin[target_origin] = challenge
         self._nonce_count = 1
 
-        request.headers["Authorization"] = self._build_auth_header(
-            request, self._last_challenge
-        )
+        request.headers["Authorization"] = self._build_auth_header(request, challenge)
         if response.cookies:
             Cookies(response.cookies).set_cookie_header(request=request)
         yield request
@@ -236,13 +263,23 @@ class DigestAuth(Auth):
 
         header_dict: dict[str, str] = {}
         for field in parse_http_list(fields):
-            key, value = field.strip().split("=", 1)
-            header_dict[key] = unquote(value)
+            stripped = field.strip()
+            if "=" not in stripped:
+                raise ProtocolError(
+                    "Malformed Digest WWW-Authenticate header", request=request
+                )
+            key, value = stripped.split("=", 1)
+            header_dict[key.strip().lower()] = unquote(value.strip())
 
         try:
             realm = header_dict["realm"].encode()
             nonce = header_dict["nonce"].encode()
             algorithm = header_dict.get("algorithm", "MD5")
+            if algorithm.upper() not in self._ALGORITHM_TO_HASH_FUNCTION:
+                raise ProtocolError(
+                    f"Unsupported Digest auth algorithm: {algorithm!r}",
+                    request=request,
+                )
             opaque = header_dict["opaque"].encode() if "opaque" in header_dict else None
             qop = header_dict["qop"].encode() if "qop" in header_dict else None
             return _DigestAuthChallenge(
@@ -317,12 +354,14 @@ class DigestAuth(Auth):
         for i, (field, value) in enumerate(header_fields.items()):
             if i > 0:
                 header_value += ", "
-            template = (
-                QUOTED_TEMPLATE
-                if field not in NON_QUOTED_FIELDS
-                else NON_QUOTED_TEMPLATE
-            )
-            header_value += template.format(field, to_str(value))
+            str_val = to_str(value)
+            if any(ch in str_val for ch in ("\r", "\n", "\x00")):
+                raise ProtocolError("Invalid control character in Digest auth field")
+            if field not in NON_QUOTED_FIELDS:
+                str_val = str_val.replace("\\", "\\\\").replace('"', '\\"')
+                header_value += QUOTED_TEMPLATE.format(field, str_val)
+            else:
+                header_value += NON_QUOTED_TEMPLATE.format(field, str_val)
 
         return header_value
 

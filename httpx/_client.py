@@ -554,6 +554,7 @@ class BaseClient:
                 # Strip Authorization headers when responses are redirected
                 # away from the origin. (Except for direct HTTP to HTTPS redirects.)
                 headers.pop("Authorization", None)
+            headers.pop("Proxy-Authorization", None)
 
             # Update the Host header.
             headers["Host"] = url.netloc.decode("ascii")
@@ -1022,13 +1023,14 @@ class Client(BaseClient):
         self.cookies.extract_cookies(response)
         response.default_encoding = self._default_encoding
 
+        safe_reason = "".join(ch for ch in response.reason_phrase if ch.isprintable())
         logger.info(
             'HTTP Request: %s %s "%s %d %s"',
             request.method,
-            request.url,
+            request.url._masked_str(),
             response.http_version,
             response.status_code,
-            response.reason_phrase,
+            safe_reason,
         )
 
         return response
@@ -1737,13 +1739,14 @@ class AsyncClient(BaseClient):
         self.cookies.extract_cookies(response)
         response.default_encoding = self._default_encoding
 
+        safe_reason = "".join(ch for ch in response.reason_phrase if ch.isprintable())
         logger.info(
             'HTTP Request: %s %s "%s %d %s"',
             request.method,
-            request.url,
+            request.url._masked_str(),
             response.http_version,
             response.status_code,
-            response.reason_phrase,
+            safe_reason,
         )
 
         return response

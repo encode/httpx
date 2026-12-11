@@ -500,7 +500,8 @@ def main(
 
     except RequestError as exc:
         console = rich.console.Console()
-        console.print(f"[red]{type(exc).__name__}[/red]: {exc}")
+        escaped = rich.markup.escape(str(exc))
+        console.print(f"[red]{type(exc).__name__}[/red]: {escaped}")
         sys.exit(1)
 
     sys.exit(0 if response.is_success else 1)

@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import typing
 
-from ._models import Headers
+from ._models import Headers, _obfuscate_sensitive_headers
 from ._types import CertTypes, HeaderTypes, TimeoutTypes
 from ._urls import URL
 
@@ -50,10 +50,15 @@ def create_ssl_context(
         )
         warnings.warn(message, DeprecationWarning)
         if os.path.isdir(verify):
-            return ssl.create_default_context(capath=verify)
-        return ssl.create_default_context(cafile=verify)
+            ctx = ssl.create_default_context(capath=verify)
+        else:
+            ctx = ssl.create_default_context(cafile=verify)
     else:
         ctx = verify
+
+    if verify is not False and not isinstance(verify, ssl.SSLContext) and not trust_env:
+        if getattr(ctx, "keylog_filename", None) is not None:
+            ctx.keylog_filename = None  # type: ignore[assignment]
 
     if cert:  # pragma: nocover
         message = (
@@ -239,7 +244,8 @@ class Proxy:
         # Build a nice concise representation.
         url_str = f"{str(self.url)!r}"
         auth_str = f", auth={auth!r}" if auth else ""
-        headers_str = f", headers={dict(self.headers)!r}" if self.headers else ""
+        masked_headers = dict(_obfuscate_sensitive_headers(self.headers.items()))
+        headers_str = f", headers={masked_headers!r}" if self.headers else ""
         return f"Proxy({url_str}{auth_str}{headers_str})"
 
 
