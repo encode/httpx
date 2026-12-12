@@ -217,3 +217,10 @@ def test_parse_header_links(value, expected):
 def test_parse_header_links_no_link():
     all_links = httpx.Response(200).links
     assert all_links == {}
+
+
+def test_headers_comparison_with_non_iterable():
+    """Comparing with an unrelated or non-iterable type returns False, not raises."""
+    headers = httpx.Headers({"Content-Type": "text/html"})
+    for other in [123, "text/html", object(), [("a", "b", "c")]]:
+        assert (headers == other) is False
