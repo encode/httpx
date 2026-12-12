@@ -224,6 +224,12 @@ def test_obfuscate_sensitive_headers(headers, output):
             '<http://a>; rel=next; title="a;b"',
             [{"url": "http://a", "rel": "next", "title": "a;b"}],
         ),
+        # A semicolon inside the URI is part of the URL, not a parameter
+        # separator.
+        (
+            '<https://example.org/items;v=2>; rel="next"; title="a;b"',
+            [{"url": "https://example.org/items;v=2", "rel": "next", "title": "a;b"}],
+        ),
         # Backslash escapes inside a quoted value are unescaped.
         (
             '<http://a>; title="say \\"hi\\""',
