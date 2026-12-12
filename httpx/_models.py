@@ -114,7 +114,7 @@ def _parse_header_links(value: str) -> list[dict[str, str]]:
     for val in re.split(", *<", value):
         try:
             url, params = val.split(";", 1)
-        except ValueError:
+        except (ValueError, TypeError):
             url, params = val, ""
         link = {"url": url.strip("<> '\"")}
         for param in params.split(";"):
@@ -356,7 +356,7 @@ class Headers(typing.MutableMapping[str, str]):
     def __eq__(self, other: typing.Any) -> bool:
         try:
             other_headers = Headers(other)
-        except ValueError:
+        except (ValueError, TypeError):
             return False
 
         self_list = [(key, value) for _, key, value in self._list]
