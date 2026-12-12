@@ -156,9 +156,9 @@ def _parse_header_links(value: str) -> list[dict[str, str]]:
     for link_value in _split_header_value(value, ","):
         if not link_value.strip():
             continue
-        url, _, params = link_value.partition(";")
+        url, *params = _split_header_value(link_value, ";")
         link = {"url": url.strip("<> '\"")}
-        for param in _split_header_value(params, ";"):
+        for param in params:
             key, separator, param_value = param.partition("=")
             if not separator:
                 continue
