@@ -210,6 +210,26 @@ class ParseResult(typing.NamedTuple):
         )
 
 
+def validate_component(key: str, value: str) -> None:
+    if len(value) > MAX_URL_LENGTH:
+        raise InvalidURL(f"URL component '{key}' too long")
+
+    # If a component includes any ASCII control characters including \t, \r, \n,
+    # then treat it as invalid.
+    if any(char.isascii() and not char.isprintable() for char in value):
+        char = next(char for char in value if char.isascii() and not char.isprintable())
+        idx = value.find(char)
+        error = (
+            f"Invalid non-printable ASCII character in URL {key} component, "
+            f"{char!r} at position {idx}."
+        )
+        raise InvalidURL(error)
+
+    # Ensure that keyword arguments match as a valid regex.
+    if not COMPONENT_REGEX[key].fullmatch(value):
+        raise InvalidURL(f"Invalid URL component '{key}'")
+
+
 def urlparse(url: str = "", **kwargs: str | None) -> ParseResult:
     # Initial basic checks on allowable URLs.
     # ---------------------------------------
@@ -267,25 +287,7 @@ def urlparse(url: str = "", **kwargs: str | None) -> ParseResult:
 
     for key, value in kwargs.items():
         if value is not None:
-            if len(value) > MAX_URL_LENGTH:
-                raise InvalidURL(f"URL component '{key}' too long")
-
-            # If a component includes any ASCII control characters including \t, \r, \n,
-            # then treat it as invalid.
-            if any(char.isascii() and not char.isprintable() for char in value):
-                char = next(
-                    char for char in value if char.isascii() and not char.isprintable()
-                )
-                idx = value.find(char)
-                error = (
-                    f"Invalid non-printable ASCII character in URL {key} component, "
-                    f"{char!r} at position {idx}."
-                )
-                raise InvalidURL(error)
-
-            # Ensure that keyword arguments match as a valid regex.
-            if not COMPONENT_REGEX[key].fullmatch(value):
-                raise InvalidURL(f"Invalid URL component '{key}'")
+            validate_component(key, value)
 
     # The URL_REGEX will always match, but may have empty components.
     url_match = URL_REGEX.match(url)
@@ -320,8 +322,9 @@ def urlparse(url: str = "", **kwargs: str | None) -> ParseResult:
         else:
             password = existing_password
         userinfo = f"{username}:{password}" if password else username
-        if len(userinfo) > MAX_URL_LENGTH:
-            raise InvalidURL("URL component 'userinfo' too long")
+        # This is built after the validation loop above, so run the
+        # merged value through the same checks as a userinfo argument.
+        validate_component("userinfo", userinfo)
         kwargs["userinfo"] = userinfo
 
     # * 'userinfo' and 'host' may be empty strings.

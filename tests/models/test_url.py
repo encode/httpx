@@ -1,6 +1,7 @@
 import pytest
 
 import httpx
+from httpx._urlparse import urlparse
 
 # Tests for `httpx.URL` instantiation and property accessors.
 
@@ -640,6 +641,14 @@ def test_url_copywith_removing_password_keeps_username():
     assert new.password == ""
 
 
+def test_url_copywith_removing_username_keeps_password():
+    url = httpx.URL("https://user:pass@example.org/")
+    new = url.copy_with(username=None)
+    assert str(new) == "https://:pass@example.org/"
+    assert new.username == ""
+    assert new.password == "pass"
+
+
 def test_url_copywith_username_keeps_encoded_password():
     url = httpx.URL("https://tom%40example.org:abc123%40%20%@example.org/")
     new = url.copy_with(username="jerry@example.org")
@@ -653,6 +662,19 @@ def test_url_copywith_excessively_long_username():
     with pytest.raises(httpx.InvalidURL) as exc:
         url.copy_with(username="x" * 100_000)
     assert str(exc.value) == "URL component 'userinfo' too long"
+
+
+def test_urlparse_merged_userinfo_is_validated():
+    # The existing username here contains a raw "@", so the merged
+    # userinfo should fail the same check as copy_with(userinfo=...).
+    with pytest.raises(httpx.InvalidURL) as exc:
+        urlparse(
+            "",
+            scheme="https",
+            authority="a@b@example.org",
+            password="new",
+        )
+    assert str(exc.value) == "Invalid URL component 'userinfo'"
 
 
 def test_url_copywith_invalid_component():
