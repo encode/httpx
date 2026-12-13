@@ -1,6 +1,7 @@
 import pytest
 
 import httpx
+from httpx._urlparse import urlparse
 
 # Tests for `httpx.URL` instantiation and property accessors.
 
@@ -614,6 +615,66 @@ def test_url_copywith_userinfo_subcomponents():
     assert new.username == "tom@example.org"
     assert new.password == "abc123@ %"
     assert new.userinfo == b"tom%40example.org:abc123%40%20%"
+
+
+def test_url_copywith_username_keeps_password():
+    url = httpx.URL("https://user:pass@example.org/")
+    new = url.copy_with(username="other")
+    assert str(new) == "https://other:pass@example.org/"
+    assert new.username == "other"
+    assert new.password == "pass"
+
+
+def test_url_copywith_password_keeps_username():
+    url = httpx.URL("https://user:pass@example.org/")
+    new = url.copy_with(password="other")
+    assert str(new) == "https://user:other@example.org/"
+    assert new.username == "user"
+    assert new.password == "other"
+
+
+def test_url_copywith_removing_password_keeps_username():
+    url = httpx.URL("https://user:pass@example.org/")
+    new = url.copy_with(password=None)
+    assert str(new) == "https://user@example.org/"
+    assert new.username == "user"
+    assert new.password == ""
+
+
+def test_url_copywith_removing_username_keeps_password():
+    url = httpx.URL("https://user:pass@example.org/")
+    new = url.copy_with(username=None)
+    assert str(new) == "https://:pass@example.org/"
+    assert new.username == ""
+    assert new.password == "pass"
+
+
+def test_url_copywith_username_keeps_encoded_password():
+    url = httpx.URL("https://tom%40example.org:abc123%40%20%@example.org/")
+    new = url.copy_with(username="jerry@example.org")
+    assert str(new) == "https://jerry%40example.org:abc123%40%20%@example.org/"
+    assert new.username == "jerry@example.org"
+    assert new.password == "abc123@ %"
+
+
+def test_url_copywith_excessively_long_username():
+    url = httpx.URL("https://user:pass@example.org/")
+    with pytest.raises(httpx.InvalidURL) as exc:
+        url.copy_with(username="x" * 100_000)
+    assert str(exc.value) == "URL component 'userinfo' too long"
+
+
+def test_urlparse_merged_userinfo_is_validated():
+    # The existing username here contains a raw "@", so the merged
+    # userinfo should fail the same check as copy_with(userinfo=...).
+    with pytest.raises(httpx.InvalidURL) as exc:
+        urlparse(
+            "",
+            scheme="https",
+            authority="a@b@example.org",
+            password="new",
+        )
+    assert str(exc.value) == "Invalid URL component 'userinfo'"
 
 
 def test_url_copywith_invalid_component():

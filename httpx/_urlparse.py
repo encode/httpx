@@ -210,6 +210,26 @@ class ParseResult(typing.NamedTuple):
         )
 
 
+def validate_component(key: str, value: str) -> None:
+    if len(value) > MAX_URL_LENGTH:
+        raise InvalidURL(f"URL component '{key}' too long")
+
+    # If a component includes any ASCII control characters including \t, \r, \n,
+    # then treat it as invalid.
+    if any(char.isascii() and not char.isprintable() for char in value):
+        char = next(char for char in value if char.isascii() and not char.isprintable())
+        idx = value.find(char)
+        error = (
+            f"Invalid non-printable ASCII character in URL {key} component, "
+            f"{char!r} at position {idx}."
+        )
+        raise InvalidURL(error)
+
+    # Ensure that keyword arguments match as a valid regex.
+    if not COMPONENT_REGEX[key].fullmatch(value):
+        raise InvalidURL(f"Invalid URL component '{key}'")
+
+
 def urlparse(url: str = "", **kwargs: str | None) -> ParseResult:
     # Initial basic checks on allowable URLs.
     # ---------------------------------------
@@ -241,11 +261,13 @@ def urlparse(url: str = "", **kwargs: str | None) -> ParseResult:
         netloc = kwargs.pop("netloc") or ""
         kwargs["host"], _, kwargs["port"] = netloc.partition(":")
 
-    # Replace "username" and/or "password" with "userinfo".
-    if "username" in kwargs or "password" in kwargs:
-        username = quote(kwargs.pop("username", "") or "", safe=USERNAME_SAFE)
-        password = quote(kwargs.pop("password", "") or "", safe=PASSWORD_SAFE)
-        kwargs["userinfo"] = f"{username}:{password}" if password else username
+    # "username" and "password" are replaced with "userinfo" further
+    # below, once the existing userinfo is known. Whichever of the two
+    # is not given should be kept from the existing userinfo, rather
+    # than being dropped.
+    userinfo_kwargs = {
+        key: kwargs.pop(key) for key in ("username", "password") if key in kwargs
+    }
 
     # Replace "raw_path" with "path" and "query".
     if "raw_path" in kwargs:
@@ -265,25 +287,7 @@ def urlparse(url: str = "", **kwargs: str | None) -> ParseResult:
 
     for key, value in kwargs.items():
         if value is not None:
-            if len(value) > MAX_URL_LENGTH:
-                raise InvalidURL(f"URL component '{key}' too long")
-
-            # If a component includes any ASCII control characters including \t, \r, \n,
-            # then treat it as invalid.
-            if any(char.isascii() and not char.isprintable() for char in value):
-                char = next(
-                    char for char in value if char.isascii() and not char.isprintable()
-                )
-                idx = value.find(char)
-                error = (
-                    f"Invalid non-printable ASCII character in URL {key} component, "
-                    f"{char!r} at position {idx}."
-                )
-                raise InvalidURL(error)
-
-            # Ensure that keyword arguments match as a valid regex.
-            if not COMPONENT_REGEX[key].fullmatch(value):
-                raise InvalidURL(f"Invalid URL component '{key}'")
+            validate_component(key, value)
 
     # The URL_REGEX will always match, but may have empty components.
     url_match = URL_REGEX.match(url)
@@ -305,6 +309,23 @@ def urlparse(url: str = "", **kwargs: str | None) -> ParseResult:
     authority_match = AUTHORITY_REGEX.match(authority)
     assert authority_match is not None
     authority_dict = authority_match.groupdict()
+
+    if userinfo_kwargs:
+        existing_userinfo = kwargs.get("userinfo", authority_dict["userinfo"]) or ""
+        existing_username, _, existing_password = existing_userinfo.partition(":")
+        if "username" in userinfo_kwargs:
+            username = quote(userinfo_kwargs["username"] or "", safe=USERNAME_SAFE)
+        else:
+            username = existing_username
+        if "password" in userinfo_kwargs:
+            password = quote(userinfo_kwargs["password"] or "", safe=PASSWORD_SAFE)
+        else:
+            password = existing_password
+        userinfo = f"{username}:{password}" if password else username
+        # This is built after the validation loop above, so run the
+        # merged value through the same checks as a userinfo argument.
+        validate_component("userinfo", userinfo)
+        kwargs["userinfo"] = userinfo
 
     # * 'userinfo' and 'host' may be empty strings.
     # * 'port' may be 'None'.
