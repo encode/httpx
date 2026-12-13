@@ -467,3 +467,45 @@ class TestHeaderParamHTML5Formatting:
         files = {"upload": (filename, b"<file content>")}
         request = httpx.Request("GET", "https://www.example.com", files=files)
         assert expected in request.read()
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        # Injection via the tuple content_type.
+        {"file": ("a.txt", b"hello", "text/plain\r\nX-Injected: 1")},
+        {"file": ("a.txt", b"hello", "text/plain\nX-Injected: 1")},
+        {"file": ("a.txt", b"hello", "text/plain\rX-Injected: 1")},
+        {"file": ("a.txt", b"hello", "text/plain\x00")},
+        {"file": ("a.txt", b"hello", "text/plain\x1f")},
+        {"file": ("a.txt", b"hello", "text/plain\x7f")},
+        # Injection via custom part headers.
+        {"file": ("a.txt", b"hello", "text/plain", {"X-Test": "ok\r\nInjected: 1"})},
+        {"file": ("a.txt", b"hello", "text/plain", {"Bad\r\nName": "v"})},
+        {"file": ("a.txt", b"hello", "text/plain", {"Bad Name": "v"})},
+        {"file": ("a.txt", b"hello", "text/plain", {"Bad:Name": "v"})},
+        {"file": ("a.txt", b"hello", "text/plain", {"": "v"})},
+        {"file": ("a.txt", b"hello", "text/plain", {"X-T\u00e9st": "v"})},
+        # Content-Type supplied through the headers dict.
+        {"file": ("a.txt", b"hello", None, {"Content-Type": "text/plain\r\nX: 1"})},
+    ],
+)
+def test_multipart_part_header_injection_rejected(files: typing.Any) -> None:
+    with pytest.raises(ValueError, match="Invalid multipart header"):
+        request = httpx.Request("POST", "https://www.example.com/", files=files)
+        request.read()
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        {"file": ("a.txt", b"hello", "text/plain; charset=utf-8")},
+        {"file": ("a.txt", b"hello", "text/plain%0D%0A")},
+        {"file": ("a.txt", b"hello", "text/plain", {"X-Test": "a\tb"})},
+        {"file": ("a.txt", b"hello", "text/plain", {"X-Test": ""})},
+        {"file": ("a.txt", b"hello", "text/plain", {"X-Test": "caf\u00e9"})},
+    ],
+)
+def test_multipart_part_headers_valid(files: typing.Any) -> None:
+    request = httpx.Request("POST", "https://www.example.com/", files=files)
+    assert b"hello" in request.read()
