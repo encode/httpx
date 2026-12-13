@@ -40,8 +40,12 @@ client = httpx.Client(event_hooks={'response': [raise_on_4xx_5xx]})
 The hooks are also allowed to modify `request` and `response` objects.
 
 ```python
+from datetime import datetime, timezone
+
+import httpx
+
 def add_timestamp(request):
-    request.headers['x-request-timestamp'] = datetime.now(tz=datetime.utc).isoformat()
+    request.headers['x-request-timestamp'] = datetime.now(tz=timezone.utc).isoformat()
 
 client = httpx.Client(event_hooks={'request': [add_timestamp]})
 ```
