@@ -33,6 +33,21 @@ except ImportError:  # pragma: no cover
     zstandard = None  # type: ignore
 
 
+# The most a response body may decode to. A small compressed body can expand
+# about a thousandfold, so without a limit a server can exhaust client memory.
+MAX_DECODED_SIZE = 256 * 1024 * 1024
+
+
+def _count_decoded(decoded_size: int, output: bytes) -> int:
+    """
+    Add `output` to the decoded size so far, raising if the limit is passed.
+    """
+    decoded_size += len(output)
+    if decoded_size > MAX_DECODED_SIZE:
+        raise DecodingError(f"Decoded body is larger than {MAX_DECODED_SIZE} bytes")
+    return decoded_size
+
+
 class ContentDecoder:
     def decode(self, data: bytes) -> bytes:
         raise NotImplementedError()  # pragma: no cover
@@ -63,17 +78,24 @@ class DeflateDecoder(ContentDecoder):
     def __init__(self) -> None:
         self.first_attempt = True
         self.decompressor = zlib.decompressobj()
+        self.decoded_size = 0
 
     def decode(self, data: bytes) -> bytes:
         was_first_attempt = self.first_attempt
         self.first_attempt = False
         try:
-            return self.decompressor.decompress(data)
+            # Ask for at most one byte past the limit, so that an oversized
+            # body is caught before it is all held in memory.
+            output = self.decompressor.decompress(
+                data, MAX_DECODED_SIZE + 1 - self.decoded_size
+            )
         except zlib.error as exc:
             if was_first_attempt:
                 self.decompressor = zlib.decompressobj(-zlib.MAX_WBITS)
                 return self.decode(data)
             raise DecodingError(str(exc)) from exc
+        self.decoded_size = _count_decoded(self.decoded_size, output)
+        return output
 
     def flush(self) -> bytes:
         try:
@@ -91,12 +113,19 @@ class GZipDecoder(ContentDecoder):
 
     def __init__(self) -> None:
         self.decompressor = zlib.decompressobj(zlib.MAX_WBITS | 16)
+        self.decoded_size = 0
 
     def decode(self, data: bytes) -> bytes:
         try:
-            return self.decompressor.decompress(data)
+            # Ask for at most one byte past the limit, so that an oversized
+            # body is caught before it is all held in memory.
+            output = self.decompressor.decompress(
+                data, MAX_DECODED_SIZE + 1 - self.decoded_size
+            )
         except zlib.error as exc:
             raise DecodingError(str(exc)) from exc
+        self.decoded_size = _count_decoded(self.decoded_size, output)
+        return output
 
     def flush(self) -> bytes:
         try:
@@ -125,6 +154,7 @@ class BrotliDecoder(ContentDecoder):
 
         self.decompressor = brotli.Decompressor()
         self.seen_data = False
+        self.decoded_size = 0
         self._decompress: typing.Callable[[bytes], bytes]
         if hasattr(self.decompressor, "decompress"):
             # The 'brotlicffi' package.
@@ -138,9 +168,11 @@ class BrotliDecoder(ContentDecoder):
             return b""
         self.seen_data = True
         try:
-            return self._decompress(data)
+            output = self._decompress(data)
         except brotli.error as exc:
             raise DecodingError(str(exc)) from exc
+        self.decoded_size = _count_decoded(self.decoded_size, output)
+        return output
 
     def flush(self) -> bytes:
         if not self.seen_data:
@@ -176,6 +208,7 @@ class ZStandardDecoder(ContentDecoder):
 
         self.decompressor = zstandard.ZstdDecompressor().decompressobj()
         self.seen_data = False
+        self.decoded_size = 0
 
     def decode(self, data: bytes) -> bytes:
         assert zstandard is not None
@@ -189,7 +222,9 @@ class ZStandardDecoder(ContentDecoder):
                 output.write(self.decompressor.decompress(unused_data))
         except zstandard.ZstdError as exc:
             raise DecodingError(str(exc)) from exc
-        return output.getvalue()
+        decoded = output.getvalue()
+        self.decoded_size = _count_decoded(self.decoded_size, decoded)
+        return decoded
 
     def flush(self) -> bytes:
         if not self.seen_data:
