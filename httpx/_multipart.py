@@ -42,6 +42,24 @@ def _format_form_param(name: str, value: str) -> bytes:
     return f'{name}="{value}"'.encode()
 
 
+_HEADER_NAME_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
+_HEADER_VALUE_RE = re.compile(r"^[^\x00-\x08\x0a-\x1f\x7f]*$")
+
+
+def _validate_part_header(name: str, value: str) -> None:
+    """
+    Validate a multipart part header name and value.
+
+    Part headers are written into the request body, so they never pass
+    through the transport's header validation. Reject anything that
+    could inject additional header lines or parts into the body.
+    """
+    if not _HEADER_NAME_RE.match(name):
+        raise ValueError(f"Invalid multipart header name: {name!r}")
+    if not _HEADER_VALUE_RE.match(value):
+        raise ValueError(f"Invalid multipart header value: {value!r}")
+
+
 def _guess_content_type(filename: str | None) -> str | None:
     """
     Guesses the mimetype based on a filename. Defaults to `application/octet-stream`.
@@ -193,6 +211,7 @@ class FileField:
                 filename = _format_form_param("filename", self.filename)
                 parts.extend([b"; ", filename])
             for header_name, header_value in self.headers.items():
+                _validate_part_header(header_name, header_value)
                 key, val = f"\r\n{header_name}: ".encode(), header_value.encode()
                 parts.extend([key, val])
             parts.append(b"\r\n\r\n")
