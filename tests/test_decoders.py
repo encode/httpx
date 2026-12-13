@@ -88,6 +88,48 @@ def test_zstd():
     assert response.content == body
 
 
+def _gzip(body: bytes) -> bytes:
+    compressor = zlib.compressobj(9, zlib.DEFLATED, zlib.MAX_WBITS | 16)
+    return compressor.compress(body) + compressor.flush()
+
+
+def _brotli(body: bytes) -> bytes:
+    brotli = pytest.importorskip("brotli")
+    compressed: bytes = brotli.compress(body)
+    return compressed
+
+
+@pytest.mark.parametrize(
+    "encoding, compress",
+    [
+        ("gzip", _gzip),
+        ("deflate", zlib.compress),
+        ("br", _brotli),
+        ("zstd", zstd.compress),
+    ],
+)
+def test_decoded_size_limit(monkeypatch, encoding, compress):
+    """
+    A small compressed body can expand far beyond its size. Decoding must stop
+    once the decoded body passes the limit, instead of growing without bound.
+    """
+    monkeypatch.setattr(httpx._decoders, "MAX_DECODED_SIZE", 1000, raising=False)
+    body = b"\0" * 10_000
+
+    headers = [(b"Content-Encoding", encoding.encode())]
+    with pytest.raises(httpx.DecodingError):
+        httpx.Response(200, headers=headers, content=compress(body)).read()
+
+
+def test_decoded_size_at_limit(monkeypatch):
+    monkeypatch.setattr(httpx._decoders, "MAX_DECODED_SIZE", 10_000, raising=False)
+    body = b"\0" * 10_000
+
+    headers = [(b"Content-Encoding", b"gzip")]
+    response = httpx.Response(200, headers=headers, content=_gzip(body))
+    assert response.content == body
+
+
 def test_zstd_decoding_error():
     compressed_body = "this_is_not_zstd_compressed_data"
 
