@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import tempfile
+import types
 import typing
 
 import pytest
@@ -175,7 +176,8 @@ def test_multipart_file_tuple_headers(file_content_type: str | None) -> None:
     )
 
 
-def test_multipart_headers_include_content_type() -> None:
+@pytest.mark.parametrize("header_name", ["Content-Type", "content-type"])
+def test_multipart_headers_include_content_type(header_name: str) -> None:
     """
     Content-Type from 4th tuple parameter (headers) should
     override the 3rd parameter (content_type)
@@ -183,7 +185,7 @@ def test_multipart_headers_include_content_type() -> None:
     file_name = "test.txt"
     file_content = io.BytesIO(b"<file content>")
     file_content_type = "text/plain"
-    file_headers = {"Content-Type": "image/png"}
+    file_headers = {header_name: "image/png"}
 
     url = "https://www.example.com/"
     headers = {"Content-Type": "multipart/form-data; boundary=BOUNDARY"}
@@ -199,9 +201,74 @@ def test_multipart_headers_include_content_type() -> None:
     }
     assert request.content == (
         f'--BOUNDARY\r\nContent-Disposition: form-data; name="file"; '
-        f'filename="{file_name}"\r\nContent-Type: '
+        f'filename="{file_name}"\r\n{header_name}: '
         f"image/png\r\n\r\n<file content>\r\n--BOUNDARY--\r\n"
         "".encode("ascii")
+    )
+
+
+@pytest.mark.parametrize("file_content_type", [None, "application/json"])
+def test_multipart_headers_content_type_substring(
+    file_content_type: str | None,
+) -> None:
+    file_name = "test.json"
+    file_content = io.BytesIO(b"{}")
+    file_headers = {"X-Content-Type-Options": "nosniff"}
+
+    url = "https://www.example.com/"
+    headers = {"Content-Type": "multipart/form-data; boundary=BOUNDARY"}
+    files = {"file": (file_name, file_content, file_content_type, file_headers)}
+
+    request = httpx.Request("POST", url, headers=headers, files=files)
+    request.read()
+
+    assert file_headers == {"X-Content-Type-Options": "nosniff"}
+    assert request.content == (
+        f'--BOUNDARY\r\nContent-Disposition: form-data; name="file"; '
+        f'filename="{file_name}"\r\nX-Content-Type-Options: nosniff\r\n'
+        f"Content-Type: application/json\r\n\r\n{{}}\r\n--BOUNDARY--\r\n"
+        "".encode("ascii")
+    )
+
+
+def test_multipart_file_tuple_headers_not_mutated() -> None:
+    shared_headers = {"Expires": "0"}
+
+    url = "https://www.example.com/"
+    headers = {"Content-Type": "multipart/form-data; boundary=BOUNDARY"}
+    files = [
+        ("first", ("a.txt", b"hello", None, shared_headers)),
+        ("second", ("b.json", b"{}", "application/json", shared_headers)),
+    ]
+
+    request = httpx.Request("POST", url, headers=headers, files=files)
+    request.read()
+
+    assert shared_headers == {"Expires": "0"}
+    assert request.content == (
+        b'--BOUNDARY\r\nContent-Disposition: form-data; name="first"; '
+        b'filename="a.txt"\r\nExpires: 0\r\nContent-Type: text/plain\r\n\r\nhello\r\n'
+        b'--BOUNDARY\r\nContent-Disposition: form-data; name="second"; '
+        b'filename="b.json"\r\nExpires: 0\r\n'
+        b"Content-Type: application/json\r\n\r\n{}\r\n"
+        b"--BOUNDARY--\r\n"
+    )
+
+
+def test_multipart_file_tuple_headers_readonly_mapping() -> None:
+    readonly_headers = types.MappingProxyType({"Expires": "0"})
+
+    url = "https://www.example.com/"
+    headers = {"Content-Type": "multipart/form-data; boundary=BOUNDARY"}
+    files = {"file": ("a.txt", b"hello", "text/plain", readonly_headers)}
+
+    request = httpx.Request("POST", url, headers=headers, files=files)
+    request.read()
+
+    assert request.content == (
+        b'--BOUNDARY\r\nContent-Disposition: form-data; name="file"; '
+        b'filename="a.txt"\r\nExpires: 0\r\nContent-Type: text/plain\r\n\r\nhello\r\n'
+        b"--BOUNDARY--\r\n"
     )
 
 
