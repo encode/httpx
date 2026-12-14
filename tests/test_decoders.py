@@ -9,6 +9,7 @@ import pytest
 import zstandard as zstd
 
 import httpx
+from httpx._decoders import MAX_DECODE_SIZE
 
 
 def test_deflate():
@@ -60,6 +61,54 @@ def test_gzip():
         content=compressed_body,
     )
     assert response.content == body
+
+
+def test_gzip_bounded_steps():
+    """
+    A gzip body is decoded in bounded steps, rather than inflating a whole
+    network read into memory in one go.
+    """
+    body = b"\x00" * (8 * 1024 * 1024)
+    compressor = zlib.compressobj(9, zlib.DEFLATED, zlib.MAX_WBITS | 16)
+    compressed_body = compressor.compress(body) + compressor.flush()
+
+    def stream() -> typing.Iterator[bytes]:
+        yield compressed_body
+
+    headers = [(b"Content-Encoding", b"gzip")]
+    response = httpx.Response(
+        200,
+        headers=headers,
+        content=stream(),
+    )
+    parts = list(response.iter_bytes())
+    assert max(len(part) for part in parts) <= MAX_DECODE_SIZE
+    assert b"".join(parts) == body
+
+
+def test_multi_bounded_steps():
+    """
+    Stacked content encodings are bounded at each layer, so the expansion
+    ratios cannot be multiplied together into a single large allocation.
+    """
+    body = b"\x00" * (8 * 1024 * 1024)
+    compressed_body = body
+    for _ in range(2):
+        compressor = zlib.compressobj(9, zlib.DEFLATED, zlib.MAX_WBITS | 16)
+        compressed_body = compressor.compress(compressed_body) + compressor.flush()
+
+    def stream() -> typing.Iterator[bytes]:
+        yield compressed_body
+
+    headers = [(b"Content-Encoding", b"gzip, gzip")]
+    response = httpx.Response(
+        200,
+        headers=headers,
+        content=stream(),
+    )
+    parts = list(response.iter_bytes())
+    assert max(len(part) for part in parts) <= MAX_DECODE_SIZE
+    assert b"".join(parts) == body
 
 
 def test_brotli():
