@@ -263,8 +263,12 @@ class DigestAuth(Auth):
         A1 = b":".join((self._username, challenge.realm, self._password))
 
         path = request.url.raw_path
+        qop = self._resolve_qop(challenge.qop, request=request)
+
         A2 = b":".join((request.method.encode(), path))
-        # TODO: implement auth-int
+        if qop == b"auth-int":
+            # RFC 7616 3.4.3
+            A2 = b":".join((A2, digest(request.content)))
         HA2 = digest(A2)
 
         nc_value = b"%08x" % self._nonce_count
@@ -275,7 +279,6 @@ class DigestAuth(Auth):
         if challenge.algorithm.lower().endswith("-sess"):
             HA1 = digest(b":".join((HA1, challenge.nonce, cnonce)))
 
-        qop = self._resolve_qop(challenge.qop, request=request)
         if qop is None:
             # Following RFC 2069
             digest_data = [HA1, challenge.nonce, HA2]
@@ -294,7 +297,7 @@ class DigestAuth(Auth):
         if challenge.opaque:
             format_args["opaque"] = challenge.opaque
         if qop:
-            format_args["qop"] = b"auth"
+            format_args["qop"] = qop
             format_args["nc"] = nc_value
             format_args["cnonce"] = cnonce
 
@@ -333,8 +336,8 @@ class DigestAuth(Auth):
         if b"auth" in qops:
             return b"auth"
 
-        if qops == [b"auth-int"]:
-            raise NotImplementedError("Digest auth-int support is not yet implemented")
+        if b"auth-int" in qops:
+            return b"auth-int"
 
         message = f'Unexpected qop value "{qop!r}" in digest auth'
         raise ProtocolError(message, request=request)

@@ -4,6 +4,7 @@ Unit tests for auth classes.
 Integration tests also exist in tests/client/test_auth.py
 """
 
+from collections.abc import Iterator
 from urllib.request import parse_keqv_list
 
 import pytest
@@ -246,6 +247,119 @@ def test_digest_auth_rfc_7616_md5(monkeypatch):
     response = httpx.Response(content=b"Hello, world!", status_code=200)
     with pytest.raises(StopIteration):
         flow.send(response)
+
+
+@pytest.mark.parametrize(
+    "algorithm, method, content, expected_response",
+    [
+        ("MD5", "POST", b"Hello, world!", "ce37b7b71dad881db8b7f8015d2446f5"),
+        ("MD5", "GET", b"", "8804a53d3640a40a4f73cea12c5ba451"),
+        (
+            "SHA-256",
+            "POST",
+            b"Hello, world!",
+            "c061051d755c6bf3b7271a6c90b58bed403a7315a7ba44ec43bff073bf7dc394",
+        ),
+        (
+            "SHA-256",
+            "GET",
+            b"",
+            "8bdf6f15638e260831e905028de5450562816d093c9bfc5c13d3a46adcdde940",
+        ),
+        (
+            "SHA-512",
+            "POST",
+            b"Hello, world!",
+            "d0f6733ae3f2a6363cb0e1aa049a436520ffccd39ec8a56b531fe028f69cebe2dfb41a45fcac84fca57b84d0badc2fcbe13517ecb77e2fbffb13196c4854d7aa",
+        ),
+        ("MD5-SESS", "POST", b"Hello, world!", "cbb6f810f02ef8984650aefdbf5c02aa"),
+    ],
+)
+def test_digest_auth_qop_auth_int(
+    monkeypatch, algorithm, method, content, expected_response
+):
+    # https://datatracker.ietf.org/doc/html/rfc7616#section-3.4.3
+
+    def mock_get_client_nonce(nonce_count: int, nonce: bytes) -> bytes:
+        return "f2/wE4q74E6zIJEtWaHKaf5wv/H5QzzpXusqGemxURZJ".encode()
+
+    auth = httpx.DigestAuth(username="Mufasa", password="Circle of Life")
+    monkeypatch.setattr(auth, "_get_client_nonce", mock_get_client_nonce)
+
+    request = httpx.Request(
+        method, "https://www.example.com/dir/index.html", content=content
+    )
+
+    flow = auth.sync_auth_flow(request)
+    request = next(flow)
+    assert "Authorization" not in request.headers
+
+    headers = {
+        "WWW-Authenticate": (
+            'Digest realm="http-auth@example.org", '
+            'qop="auth-int", '
+            f"algorithm={algorithm}, "
+            'nonce="7ypf/xlj9XXwfDPEoM4URrv/xwf94BcCAzFZH4GiTo0v", '
+            'opaque="FQhe/qaU925kfnzjCev0ciny7QMkPqMAFRtzCUYo5tdS"'
+        )
+    }
+    response = httpx.Response(
+        content=b"Auth required", status_code=401, headers=headers, request=request
+    )
+    request = flow.send(response)
+    authorization = request.headers["Authorization"]
+    assert authorization.startswith("Digest")
+    assert "qop=auth-int" in authorization
+    assert "nc=00000001" in authorization
+    assert f'response="{expected_response}"' in authorization
+
+    # No other requests are made.
+    response = httpx.Response(content=b"Hello, world!", status_code=200)
+    with pytest.raises(StopIteration):
+        flow.send(response)
+
+
+def test_digest_auth_qop_auth_int_unread_streaming_request_body():
+    def content() -> Iterator[bytes]:
+        yield b"Hello, world!"  # pragma: no cover
+
+    auth = httpx.DigestAuth(username="Mufasa", password="Circle of Life")
+    request = httpx.Request("POST", "https://www.example.com/", content=content())
+
+    flow = auth.sync_auth_flow(request)
+    request = next(flow)
+
+    headers = {
+        "WWW-Authenticate": (
+            'Digest realm="http-auth@example.org", '
+            'qop="auth-int", '
+            'nonce="7ypf/xlj9XXwfDPEoM4URrv/xwf94BcCAzFZH4GiTo0v"'
+        )
+    }
+    response = httpx.Response(status_code=401, headers=headers, request=request)
+    with pytest.raises(httpx.RequestNotRead):
+        flow.send(response)
+
+
+def test_digest_auth_qop_prefers_auth_over_auth_int():
+    auth = httpx.DigestAuth(username="Mufasa", password="Circle of Life")
+    request = httpx.Request(
+        "POST", "https://www.example.com/", content=b"Hello, world!"
+    )
+
+    flow = auth.sync_auth_flow(request)
+    request = next(flow)
+
+    headers = {
+        "WWW-Authenticate": (
+            'Digest realm="http-auth@example.org", '
+            'qop="auth-int, auth", '
+            'nonce="7ypf/xlj9XXwfDPEoM4URrv/xwf94BcCAzFZH4GiTo0v"'
+        )
+    }
+    response = httpx.Response(status_code=401, headers=headers, request=request)
+    request = flow.send(response)
+    assert "qop=auth," in request.headers["Authorization"]
 
 
 def test_digest_auth_rfc_7616_sha_256(monkeypatch):
