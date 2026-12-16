@@ -217,3 +217,17 @@ def test_parse_header_links(value, expected):
 def test_parse_header_links_no_link():
     all_links = httpx.Response(200).links
     assert all_links == {}
+
+
+def test_headers_eq_non_iterable_returns_false():
+    """Reg: Headers.__eq__ returns False (not TypeError) for non-iterable operands."""
+    h = httpx.Headers({"a": "1", "b": "2"})
+    # Comparing with non-iterable should return False, not raise TypeError
+    assert (h == 123) is False
+    assert (h == "hello") is False
+    assert (h == None) is False  # noqa: E711
+    # Comparing with valid Headers should still work
+    h2 = httpx.Headers({"a": "1", "b": "2"})
+    assert (h == h2) is True
+    # Comparing with list should still work (existing behavior)
+    assert (h == [("a", "1"), ("b", "2")]) is True
