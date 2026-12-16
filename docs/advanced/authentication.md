@@ -84,12 +84,27 @@ or fallback to the default.
 
 The `NetRCAuth()` class uses [the `netrc.netrc()` function from the Python standard library](https://docs.python.org/3/library/netrc.html). See the documentation there for more details on exceptions that may be raised if the `.netrc` file is not found, or cannot be parsed.
 
+## Function authentication
+
+Function authentication allows you to implement a custom authentication scheme with a plain function, rather than by subclassing `httpx.Auth`. The function accepts a request instance, and must return a modified request instance.
+
+The `httpx.FunctionAuth()` class wraps such a function, so that it can be used anywhere an authentication scheme is expected...
+
+>>> def add_custom_header(request):
+...     request.headers["X-Authentication"] = "token"
+...     return request
+>>> auth = httpx.FunctionAuth(add_custom_header)
+>>> client = httpx.Client(auth=auth)
+>>> response = client.get("https://www.example.com/")
+
+Passing the function directly as the `auth` argument is equivalent, as the client wraps callables in `FunctionAuth` automatically.
+
 ## Custom authentication schemes
 
 When issuing requests or instantiating a client, the `auth` argument can be used to pass an authentication scheme to use. The `auth` argument may be one of the following...
 
 * A two-tuple of `username`/`password`, to be used with basic authentication.
-* An instance of `httpx.BasicAuth()`, `httpx.DigestAuth()`, or `httpx.NetRCAuth()`.
+* An instance of `httpx.BasicAuth()`, `httpx.DigestAuth()`, `httpx.NetRCAuth()`, or `httpx.FunctionAuth()`.
 * A callable, accepting a request and returning an authenticated request instance.
 * An instance of subclasses of `httpx.Auth`.
 
