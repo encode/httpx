@@ -443,6 +443,9 @@ class Request:
             # Ignore Transfer-Encoding if the Content-Length has been set explicitly.
             if key.lower() == "transfer-encoding" and "Content-Length" in self.headers:
                 continue
+            # Ignore Content-Length if Transfer-Encoding has been set explicitly.
+            if key.lower() == "content-length" and "Transfer-Encoding" in self.headers:
+                continue
             self.headers.setdefault(key, value)
 
         auto_headers: list[tuple[bytes, bytes]] = []
@@ -572,6 +575,9 @@ class Response:
         for key, value in default_headers.items():
             # Ignore Transfer-Encoding if the Content-Length has been set explicitly.
             if key.lower() == "transfer-encoding" and "content-length" in self.headers:
+                continue
+            # Ignore Content-Length if Transfer-Encoding has been set explicitly.
+            if key.lower() == "content-length" and "transfer-encoding" in self.headers:
                 continue
             self.headers.setdefault(key, value)
 

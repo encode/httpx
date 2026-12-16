@@ -136,6 +136,19 @@ def test_ignore_transfer_encoding_header_if_content_length_exists():
     assert request.headers["Content-Length"] == "4"
 
 
+def test_ignore_content_length_header_if_transfer_encoding_exists():
+    """
+    `Content-Length` should be ignored if `Transfer-Encoding` has been set explicitly,
+    since the body is chunk framed on the wire in that case.
+    """
+    headers = {"Transfer-Encoding": "chunked"}
+    request = httpx.Request(
+        "POST", "http://example.org", content=b"abcd", headers=headers
+    )
+    assert "Content-Length" not in request.headers
+    assert request.headers["Transfer-Encoding"] == "chunked"
+
+
 def test_override_host_header():
     headers = {"host": "1.2.3.4:80"}
 
