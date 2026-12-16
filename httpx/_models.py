@@ -114,7 +114,7 @@ def _parse_header_links(value: str) -> list[dict[str, str]]:
     for val in re.split(", *<", value):
         try:
             url, params = val.split(";", 1)
-        except (ValueError, TypeError):
+        except ValueError:
             url, params = val, ""
         link = {"url": url.strip("<> '\"")}
         for param in params.split(";"):
