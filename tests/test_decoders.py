@@ -30,6 +30,36 @@ def test_deflate():
     assert response.content == body
 
 
+def test_deflate_raw_split_into_chunks():
+    """
+    A raw deflate stream arrives in whatever chunks the transport hands over. The
+    format is decided by the zlib header check on the first two bytes, so a first
+    chunk shorter than that must not settle on the zlib-wrapped format.
+    """
+    body = b"test 123"
+    compressor = zlib.compressobj(9, zlib.DEFLATED, -zlib.MAX_WBITS)
+    compressed_body = compressor.compress(body) + compressor.flush()
+
+    headers = [(b"Content-Encoding", b"deflate")]
+    response = httpx.Response(
+        200,
+        headers=headers,
+        content=(compressed_body[i : i + 1] for i in range(len(compressed_body))),
+    )
+    response.read()
+    assert response.content == body
+
+
+def test_deflate_body_shorter_than_a_zlib_header():
+    """
+    A body too short to hold a zlib header decides nothing about the format, so the
+    decoder flushes what it buffered instead of dropping it.
+    """
+    headers = [(b"Content-Encoding", b"deflate")]
+    response = httpx.Response(200, headers=headers, content=b"\x00")
+    assert response.content == b""
+
+
 def test_zlib():
     """
     Deflate encoding may use either 'zlib' or 'deflate' in the wild.
