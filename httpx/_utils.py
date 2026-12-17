@@ -92,7 +92,7 @@ def unquote(value: str) -> str:
     return value[1:-1] if value[0] == value[-1] == '"' else value
 
 
-def peek_filelike_length(stream: typing.Any) -> int | None:
+def peek_filelike_length(stream: typing.Any, *, remaining: bool = False) -> int | None:
     """
     Given a file-like stream object, return its length in number of bytes
     without reading it into memory.
@@ -102,6 +102,7 @@ def peek_filelike_length(stream: typing.Any) -> int | None:
         fd = stream.fileno()
         # Yup, seems to be an actual file.
         length = os.fstat(fd).st_size
+        offset = stream.tell() if remaining else 0
     except (AttributeError, OSError):
         # No... Maybe it's something that supports random access, like `io.BytesIO`?
         try:
@@ -114,7 +115,7 @@ def peek_filelike_length(stream: typing.Any) -> int | None:
             # Not even that? Sorry, we're doomed...
             return None
 
-    return length
+    return max(0, length - offset) if remaining else length
 
 
 class URLPattern:

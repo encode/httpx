@@ -118,7 +118,7 @@ def encode_content(
         # catches a case that's easy for users to make in error, and would
         # otherwise pass through here, like any other bytes-iterable,
         # because `dict` happens to be iterable. See issue #2491.
-        content_length_or_none = peek_filelike_length(content)
+        content_length_or_none = peek_filelike_length(content, remaining=True)
 
         if content_length_or_none is None:
             headers = {"Transfer-Encoding": "chunked"}
