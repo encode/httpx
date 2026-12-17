@@ -175,6 +175,18 @@ def test_multipart_file_tuple_headers(file_content_type: str | None) -> None:
     )
 
 
+def test_multipart_file_from_offset() -> None:
+    stream = io.BytesIO(b"Hello, world!")
+    stream.seek(7)
+    request = httpx.Request(
+        "POST", "https://www.example.com/", files={"file": ("body.txt", stream)}
+    )
+
+    body = request.read()
+    assert request.headers["Content-Length"] == str(len(body))
+    assert b"Hello, world!" in body
+
+
 def test_multipart_headers_include_content_type() -> None:
     """
     Content-Type from 4th tuple parameter (headers) should

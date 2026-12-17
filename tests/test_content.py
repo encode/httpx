@@ -1,5 +1,7 @@
 import io
+import os
 import typing
+from pathlib import Path
 
 import pytest
 
@@ -60,6 +62,43 @@ async def test_bytesio_content():
 
     assert request.headers == {"Host": "www.example.com", "Content-Length": "13"}
     assert content == b"Hello, world!"
+
+
+@pytest.mark.parametrize("offset, expected", [(7, b"world!"), (20, b"")])
+def test_bytesio_content_from_offset(offset: int, expected: bytes) -> None:
+    stream = io.BytesIO(b"Hello, world!")
+    stream.seek(offset)
+
+    request = httpx.Request(method, url, content=stream)
+
+    assert stream.tell() == offset
+    assert request.headers["Content-Length"] == str(len(expected))
+    assert request.read() == expected
+
+
+def test_file_content_from_offset(tmp_path: Path) -> None:
+    path = tmp_path / "body"
+    path.write_bytes(b"Hello, world!")
+    with path.open("rb") as stream:
+        stream.seek(7)
+        request = httpx.Request(method, url, content=stream)
+
+        assert stream.tell() == 7
+        assert request.headers["Content-Length"] == "6"
+        assert request.read() == b"world!"
+
+
+def test_non_seekable_file_content() -> None:
+    read_fd, write_fd = os.pipe()
+    with os.fdopen(read_fd, "rb") as stream:
+        with os.fdopen(write_fd, "wb") as writer:
+            writer.write(b"Hello, world!")
+
+        request = httpx.Request(method, url, content=stream)
+
+        assert "Content-Length" not in request.headers
+        assert request.headers["Transfer-Encoding"] == "chunked"
+        assert request.read() == b"Hello, world!"
 
 
 @pytest.mark.anyio
