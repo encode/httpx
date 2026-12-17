@@ -30,7 +30,14 @@ def test_deflate():
     assert response.content == body
 
 
-def test_deflate_raw_split_into_chunks():
+@pytest.mark.parametrize(
+    "chunks",
+    [
+        pytest.param(lambda body: (body[i : i + 1] for i in range(len(body))), id="one-byte-chunks"),
+        pytest.param(lambda body: iter([body[:1], body[1:]]), id="short-first-chunk"),
+    ],
+)
+def test_deflate_raw_split_into_chunks(chunks):
     """
     A raw deflate stream arrives in whatever chunks the transport hands over. The
     format is decided by the zlib header check on the first two bytes, so a first
@@ -41,11 +48,7 @@ def test_deflate_raw_split_into_chunks():
     compressed_body = compressor.compress(body) + compressor.flush()
 
     headers = [(b"Content-Encoding", b"deflate")]
-    response = httpx.Response(
-        200,
-        headers=headers,
-        content=(compressed_body[i : i + 1] for i in range(len(compressed_body))),
-    )
+    response = httpx.Response(200, headers=headers, content=chunks(compressed_body))
     response.read()
     assert response.content == body
 
