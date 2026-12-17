@@ -154,7 +154,8 @@ def _parse_header_links(value: str) -> list[dict[str, str]]:
     if not value:
         return links
     for link_value in _split_header_value(value, ","):
-        if not link_value.strip():
+        # Skip an empty element, or one that is nothing but quote characters.
+        if not link_value.strip() or not link_value.strip(" '\""):
             continue
         url, *params = _split_header_value(link_value, ";")
         link = {"url": url.strip("<> '\"")}
