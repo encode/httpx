@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased]
+
+### Fixed
+
+* Bound each decompression step in the `gzip` and `deflate` content decoders, so that a compressed response body cannot inflate a whole network read into memory in a single call. The `brotli` and `zstd` decoders are not covered, since neither underlying library exposes an output limit on its incremental decompressor. (#3935)
+
 ## 0.29.0 (26 November, 2026)
 
 * Minimum supported Python version is now 3.10
