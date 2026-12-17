@@ -33,7 +33,10 @@ def test_deflate():
 @pytest.mark.parametrize(
     "chunks",
     [
-        pytest.param(lambda body: (body[i : i + 1] for i in range(len(body))), id="one-byte-chunks"),
+        pytest.param(
+            lambda body: (body[i : i + 1] for i in range(len(body))),
+            id="one-byte-chunks",
+        ),
         pytest.param(lambda body: iter([body[:1], body[1:]]), id="short-first-chunk"),
     ],
 )
