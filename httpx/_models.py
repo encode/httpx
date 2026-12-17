@@ -1247,8 +1247,15 @@ class Cookies(typing.MutableMapping[str, str]):
         """
 
         def __init__(self, request: Request) -> None:
+            # Drop any userinfo from the URL. `http.cookiejar` determines the
+            # request host from the netloc, and would otherwise scope cookies
+            # to a host of "username:password@example.com".
+            url = request.url
+            if url.userinfo:
+                url = url.copy_with(username=None, password=None)
+
             super().__init__(
-                url=str(request.url),
+                url=str(url),
                 headers=dict(request.headers),
                 method=request.method,
             )
