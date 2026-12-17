@@ -13,6 +13,11 @@ import zlib
 
 from ._exceptions import DecodingError
 
+# The maximum amount of data that a single `decode()` call may return.
+# Compressed bodies can expand by a factor of a thousand or more, so decoders
+# bound each step and hold the surplus input back for the next one.
+MAX_DECODE_SIZE = 512 * 1024
+
 # Brotli support is optional
 try:
     # The C bindings in `brotli` are recommended for CPython.
@@ -39,6 +44,21 @@ class ContentDecoder:
 
     def flush(self) -> bytes:
         raise NotImplementedError()  # pragma: no cover
+
+    def is_pending(self) -> bool:
+        """
+        Return `True` if input has been buffered that `decode()` has not
+        returned the decoded output for yet.
+        """
+        return False
+
+    def iter_decode(self, data: bytes) -> typing.Iterator[bytes]:
+        """
+        Decode `data`, in steps of at most `MAX_DECODE_SIZE` bytes.
+        """
+        yield self.decode(data)
+        while self.is_pending():
+            yield self.decode(b"")
 
 
 class IdentityDecoder(ContentDecoder):
@@ -68,7 +88,9 @@ class DeflateDecoder(ContentDecoder):
         was_first_attempt = self.first_attempt
         self.first_attempt = False
         try:
-            return self.decompressor.decompress(data)
+            return self.decompressor.decompress(
+                self.decompressor.unconsumed_tail + data, MAX_DECODE_SIZE
+            )
         except zlib.error as exc:
             if was_first_attempt:
                 self.decompressor = zlib.decompressobj(-zlib.MAX_WBITS)
@@ -80,6 +102,9 @@ class DeflateDecoder(ContentDecoder):
             return self.decompressor.flush()
         except zlib.error as exc:  # pragma: no cover
             raise DecodingError(str(exc)) from exc
+
+    def is_pending(self) -> bool:
+        return bool(self.decompressor.unconsumed_tail) and not self.decompressor.eof
 
 
 class GZipDecoder(ContentDecoder):
@@ -94,7 +119,9 @@ class GZipDecoder(ContentDecoder):
 
     def decode(self, data: bytes) -> bytes:
         try:
-            return self.decompressor.decompress(data)
+            return self.decompressor.decompress(
+                self.decompressor.unconsumed_tail + data, MAX_DECODE_SIZE
+            )
         except zlib.error as exc:
             raise DecodingError(str(exc)) from exc
 
@@ -103,6 +130,9 @@ class GZipDecoder(ContentDecoder):
             return self.decompressor.flush()
         except zlib.error as exc:  # pragma: no cover
             raise DecodingError(str(exc)) from exc
+
+    def is_pending(self) -> bool:
+        return bool(self.decompressor.unconsumed_tail) and not self.decompressor.eof
 
 
 class BrotliDecoder(ContentDecoder):
@@ -223,6 +253,9 @@ class MultiDecoder(ContentDecoder):
         for child in self.children:
             data = child.decode(data) + child.flush()
         return data
+
+    def is_pending(self) -> bool:
+        return any(child.is_pending() for child in self.children)
 
 
 class ByteChunker:
