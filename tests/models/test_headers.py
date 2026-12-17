@@ -207,11 +207,51 @@ def test_obfuscate_sensitive_headers(headers, output):
             ],
         ),
         ("", []),
+        # A comma or semicolon inside a quoted parameter value is not a
+        # separator. RFC 9110 section 5.6.4.
+        (
+            '<http://a>; title="a, b", <http://b>; rel="prev"',
+            [
+                {"url": "http://a", "title": "a, b"},
+                {"url": "http://b", "rel": "prev"},
+            ],
+        ),
+        # An empty element between separators is skipped.
+        ("<http://a>, , <http://b>", [{"url": "http://a"}, {"url": "http://b"}]),
+        # So is an element of whitespace only.
+        ("<http://a>,\t,<http://b>", [{"url": "http://a"}, {"url": "http://b"}]),
+        # An explicit empty URI reference, and an element with parameters but
+        # no URI reference, keep the empty url they had before.
+        ("<>, <http://a>", [{"url": ""}, {"url": "http://a"}]),
+        ('; rel="next"', [{"url": "", "rel": "next"}]),
+        # A parameter value may contain an equals sign.
+        ('<http://a>; title="x=y"', [{"url": "http://a", "title": "x=y"}]),
+        (
+            '<http://a>; rel=next; title="a;b"',
+            [{"url": "http://a", "rel": "next", "title": "a;b"}],
+        ),
+        # A semicolon inside the URI is part of the URL, not a parameter
+        # separator.
+        (
+            '<https://example.org/items;v=2>; rel="next"; title="a;b"',
+            [{"url": "https://example.org/items;v=2", "rel": "next", "title": "a;b"}],
+        ),
+        # Backslash escapes inside a quoted value are unescaped.
+        (
+            '<http://a>; title="say \\"hi\\""',
+            [{"url": "http://a", "title": 'say "hi"'}],
+        ),
     ),
 )
 def test_parse_header_links(value, expected):
     all_links = httpx.Response(200, headers={"link": value}).links.values()
     assert all(link in all_links for link in expected)
+
+
+def test_parse_header_links_quotes_only_value():
+    # A Link header that is nothing but a quoted string has no URI reference,
+    # so it yields no links.
+    assert httpx.Response(200, headers={"link": '""'}).links == {}
 
 
 def test_parse_header_links_no_link():
