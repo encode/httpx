@@ -218,6 +218,12 @@ def test_obfuscate_sensitive_headers(headers, output):
         ),
         # An empty element between separators is skipped.
         ("<http://a>, , <http://b>", [{"url": "http://a"}, {"url": "http://b"}]),
+        # So is an element of whitespace only.
+        ("<http://a>,\t,<http://b>", [{"url": "http://a"}, {"url": "http://b"}]),
+        # An explicit empty URI reference, and an element with parameters but
+        # no URI reference, keep the empty url they had before.
+        ("<>, <http://a>", [{"url": ""}, {"url": "http://a"}]),
+        ('; rel="next"', [{"url": "", "rel": "next"}]),
         # A parameter value may contain an equals sign.
         ('<http://a>; title="x=y"', [{"url": "http://a", "title": "x=y"}]),
         (
@@ -240,6 +246,12 @@ def test_obfuscate_sensitive_headers(headers, output):
 def test_parse_header_links(value, expected):
     all_links = httpx.Response(200, headers={"link": value}).links.values()
     assert all(link in all_links for link in expected)
+
+
+def test_parse_header_links_quotes_only_value():
+    # A Link header that is nothing but a quoted string has no URI reference,
+    # so it yields no links.
+    assert httpx.Response(200, headers={"link": '""'}).links == {}
 
 
 def test_parse_header_links_no_link():
