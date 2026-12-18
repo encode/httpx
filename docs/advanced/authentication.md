@@ -93,38 +93,42 @@ When issuing requests or instantiating a client, the `auth` argument can be used
 * A callable, accepting a request and returning an authenticated request instance.
 * An instance of subclasses of `httpx.Auth`.
 
-The most involved of these is the last, which allows you to create authentication flows involving one or more requests. A subclass of `httpx.Auth` should implement `def auth_flow(request)`, and yield any requests that need to be made...
+The most involved of these is the last, which allows you to create authentication flows involving one or more requests. A subclass of `httpx.Auth` should implement `authenticate_request(request)` and optionally `authenticate_response(response)`...
 
 ```python
 class MyCustomAuth(httpx.Auth):
     def __init__(self, token):
         self.token = token
 
-    def auth_flow(self, request):
+    def authenticate_request(self, request):
         # Send the request, with a custom `X-Authentication` header.
         request.headers['X-Authentication'] = self.token
-        yield request
+        return request
 ```
 
-If the auth flow requires more than one request, you can issue multiple yields, and obtain the response in each case...
+`authenticate_request()` is called before each authentication flow starts and should return the request to send. For challenge-response schemes, implement `authenticate_response(response)`. It is called with each response and may return a request to retry with, or `None` when no further requests are needed...
 
 ```python
 class MyCustomAuth(httpx.Auth):
     def __init__(self, token):
         self.token = token
 
-    def auth_flow(self, request):
-      response = yield request
-      if response.status_code == 401:
-          # If the server issues a 401 response then resend the request,
-          # with a custom `X-Authentication` header.
-          request.headers['X-Authentication'] = self.token
-          yield request
+    def authenticate_request(self, request):
+        return request
+
+    def authenticate_response(self, response):
+        if response.status_code == 401:
+            # If the server issues a 401 response then resend the request,
+            # with a custom `X-Authentication` header.
+            request = response.request
+            request.headers['X-Authentication'] = self.token
+            return request
+        return None
 ```
 
 Custom authentication classes are designed to not perform any I/O, so that they may be used with both sync and async client instances. If you are implementing an authentication scheme that requires the request body, then you need to indicate this on the class using a `requires_request_body` property.
 
-You will then be able to access `request.content` inside the `.auth_flow()` method.
+You will then be able to access `request.content` inside the `.authenticate_request()` method.
 
 ```python
 class MyCustomAuth(httpx.Auth):
@@ -133,56 +137,47 @@ class MyCustomAuth(httpx.Auth):
     def __init__(self, token):
         self.token = token
 
-    def auth_flow(self, request):
-      response = yield request
-      if response.status_code == 401:
-          # If the server issues a 401 response then resend the request,
-          # with a custom `X-Authentication` header.
-          request.headers['X-Authentication'] = self.sign_request(...)
-          yield request
-
-    def sign_request(self, request):
+    def authenticate_request(self, request):
         # Create a request signature, based on `request.method`, `request.url`,
         # `request.headers`, and `request.content`.
+        request.headers['X-Authentication'] = self.sign_request(request)
+        return request
+
+    def sign_request(self, request):
         ...
 ```
 
-Similarly, if you are implementing a scheme that requires access to the response body, then use the `requires_response_body` property.   You will then be able to access response body properties and methods such as `response.content`, `response.text`, `response.json()`, etc.
+Similarly, if you are implementing a scheme that requires access to the response body, then use the `requires_response_body` property. You will then be able to access response body properties and methods such as `response.content`, `response.text`, `response.json()`, etc.
 
 ```python
 class MyCustomAuth(httpx.Auth):
     requires_response_body = True
 
-    def __init__(self, access_token, refresh_token, refresh_url):
+    def __init__(self, access_token):
         self.access_token = access_token
-        self.refresh_token = refresh_token
-        self.refresh_url = refresh_url
 
-    def auth_flow(self, request):
+    def authenticate_request(self, request):
         request.headers["X-Authentication"] = self.access_token
-        response = yield request
+        return request
 
+    def authenticate_response(self, response):
         if response.status_code == 401:
-            # If the server issues a 401 response, then issue a request to
-            # refresh tokens, and resend the request.
-            refresh_response = yield self.build_refresh_request()
-            self.update_tokens(refresh_response)
-
+            # Update tokens using the response body and resend the request.
+            self.update_tokens(response)
+            request = response.request
             request.headers["X-Authentication"] = self.access_token
-            yield request
-
-    def build_refresh_request(self):
-        # Return an `httpx.Request` for refreshing tokens.
-        ...
+            return request
+        return None
 
     def update_tokens(self, response):
-        # Update the `.access_token` and `.refresh_token` tokens
-        # based on a refresh response.
+        # Update the access token based on the response.
         data = response.json()
         ...
 ```
 
-If you _do_ need to perform I/O other than HTTP requests, such as accessing a disk-based cache, or you need to use concurrency primitives, such as locks, then you should override `.sync_auth_flow()` and `.async_auth_flow()` (instead of `.auth_flow()`). The former will be used by `httpx.Client`, while the latter will be used by `httpx.AsyncClient`.
+The existing generator-based `.auth_flow()` API remains supported for backwards compatibility, but new custom authentication classes should prefer `authenticate_request()` and `authenticate_response()`.
+
+If you _do_ need to perform I/O other than HTTP requests, such as accessing a disk-based cache, or you need to use concurrency primitives, such as locks, then you should override `.sync_auth_flow()` and `.async_auth_flow()`. The former will be used by `httpx.Client`, while the latter will be used by `httpx.AsyncClient`.
 
 ```python
 import asyncio
