@@ -209,19 +209,22 @@ class DigestAuth(Auth):
         self._password = to_bytes(password)
         self._last_challenge: _DigestAuthChallenge | None = None
         self._nonce_count = 1
+        self._retried = False
 
-    def auth_flow(self, request: Request) -> typing.Generator[Request, Response, None]:
+    def authenticate_request(self, request: Request) -> Request:
         if self._last_challenge:
             request.headers["Authorization"] = self._build_auth_header(
                 request, self._last_challenge
             )
+        # A new request may be challenged and retried once.
+        self._retried = False
+        return request
 
-        response = yield request
-
+    def authenticate_response(self, response: Response) -> Request | None:
         if response.status_code != 401 or "www-authenticate" not in response.headers:
             # If the response is not a 401 then we don't
             # need to build an authenticated request.
-            return
+            return None
 
         for auth_header in response.headers.get_list("www-authenticate"):
             if auth_header.lower().startswith("digest "):
@@ -229,8 +232,13 @@ class DigestAuth(Auth):
         else:
             # If the response does not include a 'WWW-Authenticate: Digest ...'
             # header, then we don't need to build an authenticated request.
-            return
+            return None
 
+        if self._retried:
+            # Only retry once per authentication flow.
+            return None
+
+        request = response.request
         self._last_challenge = self._parse_challenge(request, response, auth_header)
         self._nonce_count = 1
 
@@ -239,7 +247,8 @@ class DigestAuth(Auth):
         )
         if response.cookies:
             Cookies(response.cookies).set_cookie_header(request=request)
-        yield request
+        self._retried = True
+        return request
 
     def _parse_challenge(
         self, request: Request, response: Response, auth_header: str
