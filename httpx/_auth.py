@@ -24,7 +24,7 @@ class Auth:
     Base class for all authentication schemes.
 
     To implement a custom authentication scheme, subclass `Auth` and override
-    the `.auth_flow()` method.
+    the `.authenticate_request()` and/or `.authenticate_response()` methods.
 
     If the authentication scheme does I/O such as disk access or network calls, or uses
     synchronization primitives such as locks, you should override `.sync_auth_flow()`
@@ -34,6 +34,23 @@ class Auth:
 
     requires_request_body = False
     requires_response_body = False
+
+    def authenticate_request(self, request: Request) -> Request:
+        """
+        Authenticate the request before it is sent to the server.
+
+        By default, the request is returned unchanged.
+        """
+        return request
+
+    def authenticate_response(self, response: Response) -> Request | None:
+        """
+        Authenticate the response from the server, returning a new request
+        to retry with, or `None` to stop the authentication flow.
+
+        By default, `None` is returned.
+        """
+        return None
 
     def auth_flow(self, request: Request) -> typing.Generator[Request, Response, None]:
         """
@@ -57,7 +74,13 @@ class Auth:
 
         You can dispatch as many requests as is necessary.
         """
-        yield request
+        request = self.authenticate_request(request)
+
+        while True:
+            response = yield request
+            request = self.authenticate_response(response)
+            if request is None:
+                return
 
     def sync_auth_flow(
         self, request: Request
