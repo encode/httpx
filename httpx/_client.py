@@ -29,7 +29,11 @@ from ._exceptions import (
 from ._models import Cookies, Headers, Request, Response
 from ._status_codes import codes
 from ._transports.base import AsyncBaseTransport, BaseTransport
-from ._transports.default import AsyncHTTPTransport, HTTPTransport
+from ._transports.default import (
+    AsyncHTTPTransport,
+    HTTPTransport,
+    _is_closed_event_loop_error,
+)
 from ._types import (
     AsyncByteStream,
     AuthTypes,
@@ -1982,10 +1986,18 @@ class AsyncClient(BaseClient):
         if self._state != ClientState.CLOSED:
             self._state = ClientState.CLOSED
 
-            await self._transport.aclose()
+            try:
+                await self._transport.aclose()
+            except RuntimeError as exc:
+                if not _is_closed_event_loop_error(exc):
+                    raise
             for proxy in self._mounts.values():
                 if proxy is not None:
-                    await proxy.aclose()
+                    try:
+                        await proxy.aclose()
+                    except RuntimeError as exc:
+                        if not _is_closed_event_loop_error(exc):
+                            raise
 
     async def __aenter__(self: U) -> U:
         if self._state != ClientState.UNOPENED:
@@ -2013,7 +2025,15 @@ class AsyncClient(BaseClient):
     ) -> None:
         self._state = ClientState.CLOSED
 
-        await self._transport.__aexit__(exc_type, exc_value, traceback)
+        try:
+            await self._transport.__aexit__(exc_type, exc_value, traceback)
+        except RuntimeError as exc:
+            if not _is_closed_event_loop_error(exc):
+                raise
         for proxy in self._mounts.values():
             if proxy is not None:
-                await proxy.__aexit__(exc_type, exc_value, traceback)
+                try:
+                    await proxy.__aexit__(exc_type, exc_value, traceback)
+                except RuntimeError as exc:
+                    if not _is_closed_event_loop_error(exc):
+                        raise

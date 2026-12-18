@@ -152,6 +152,22 @@ async def main():
 asyncio.run(main())
 ```
 
+!!! note
+    On Windows, some older Python versions using the default Proactor event
+    loop can emit `RuntimeError: Event loop is closed` while shutting down
+    after making HTTPS requests. This is a CPython issue, fixed in Python 3.11.
+    If you are affected, either use `async with httpx.AsyncClient()` so that
+    connections are closed while the event loop is still running, or switch to
+    the selector event loop on affected Python versions:
+
+    ```python
+    import asyncio
+    import sys
+
+    if sys.platform == "win32":
+        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+    ```
+
 ### [Trio](https://github.com/python-trio/trio)
 
 Trio is [an alternative async library](https://trio.readthedocs.io/en/stable/),
