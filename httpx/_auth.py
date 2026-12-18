@@ -142,8 +142,8 @@ class FunctionAuth(Auth):
     def __init__(self, func: typing.Callable[[Request], Request]) -> None:
         self._func = func
 
-    def auth_flow(self, request: Request) -> typing.Generator[Request, Response, None]:
-        yield self._func(request)
+    def authenticate_request(self, request: Request) -> Request:
+        return self._func(request)
 
 
 class BasicAuth(Auth):
@@ -155,9 +155,9 @@ class BasicAuth(Auth):
     def __init__(self, username: str | bytes, password: str | bytes) -> None:
         self._auth_header = self._build_auth_header(username, password)
 
-    def auth_flow(self, request: Request) -> typing.Generator[Request, Response, None]:
+    def authenticate_request(self, request: Request) -> Request:
         request.headers["Authorization"] = self._auth_header
-        yield request
+        return request
 
     def _build_auth_header(self, username: str | bytes, password: str | bytes) -> str:
         userpass = b":".join((to_bytes(username), to_bytes(password)))
@@ -177,17 +177,14 @@ class NetRCAuth(Auth):
 
         self._netrc_info = netrc.netrc(file)
 
-    def auth_flow(self, request: Request) -> typing.Generator[Request, Response, None]:
+    def authenticate_request(self, request: Request) -> Request:
         auth_info = self._netrc_info.authenticators(request.url.host)
-        if auth_info is None or not auth_info[2]:
-            # The netrc file did not have authentication credentials for this host.
-            yield request
-        else:
+        if auth_info is not None and auth_info[2]:
             # Build a basic auth header with credentials from the netrc file.
             request.headers["Authorization"] = self._build_auth_header(
                 username=auth_info[0], password=auth_info[2]
             )
-            yield request
+        return request
 
     def _build_auth_header(self, username: str | bytes, password: str | bytes) -> str:
         userpass = b":".join((to_bytes(username), to_bytes(password)))
