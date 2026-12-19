@@ -24,6 +24,12 @@ Provides authentication classes to be used with HTTPX's [authentication paramete
 
 This package adds caching functionality to HTTPX
 
+### httpx-paymos
+
+[GitHub](https://github.com/Paymos-labs/httpx-paymos) - [Documentation](https://paymos.io/docs/server-sdks)
+
+HMAC-SHA256 `httpx.Auth` plugin, sync/async client helpers, and webhook verifier for the Paymos Merchant API.
+
 ### httpx-secure
 
 [GitHub](https://github.com/Zaczero/httpx-secure)
