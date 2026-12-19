@@ -127,6 +127,12 @@ def test_get_environment_proxies(environment, proxies):
         ("http://", "https://example.com", False),
         ("all://", "https://example.com:123", True),
         ("", "https://example.com:123", True),
+        ("all://192.168.0.0/16", "http://192.168.1.5", True),
+        ("all://192.168.0.0/16", "https://192.168.255.255", True),
+        ("all://192.168.0.0/16", "http://192.169.0.1", False),
+        ("all://192.168.0.0/16", "http://example.com", False),
+        ("http://10.0.0.0/8", "http://10.2.3.4", True),
+        ("http://10.0.0.0/8", "https://10.2.3.4", False),
     ],
 )
 def test_url_matches(pattern, url, expected):
@@ -147,4 +153,21 @@ def test_pattern_priority():
         URLPattern("http://example.com"),
         URLPattern("http://"),
         URLPattern("all://"),
+    ]
+
+    # An exact host beats a network containing it, even when the
+    # network's host string is longer, and a longer network prefix
+    # beats a shorter one.
+    matchers = [
+        URLPattern("all://192.168.0.0/16"),
+        URLPattern("all://192.168.1.0/24"),
+        URLPattern("all://192.168.1.5"),
+        URLPattern("all://192.168.10.0/8"),
+    ]
+    random.shuffle(matchers)
+    assert sorted(matchers) == [
+        URLPattern("all://192.168.1.5"),
+        URLPattern("all://192.168.1.0/24"),
+        URLPattern("all://192.168.0.0/16"),
+        URLPattern("all://192.168.10.0/8"),
     ]

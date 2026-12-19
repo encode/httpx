@@ -174,8 +174,21 @@ class URLPattern:
         self.scheme = "" if url.scheme == "all" else url.scheme
         self.host = "" if url.host == "*" else url.host
         self.port = url.port
-        if not url.host or url.host == "*":
+        # NO_PROXY entries may be IPv4 networks, e.g. "192.168.0.0/16",
+        # which get_environment_proxies() turns into "all://192.168.0.0/16".
+        # The prefix length arrives as the URL path.
+        self.network: ipaddress.IPv4Network | None = None
+        if is_ipv4_hostname(url.host) and url.path.startswith("/"):
+            try:
+                self.network = ipaddress.IPv4Network(
+                    f"{url.host}{url.path}", strict=False
+                )
+            except ValueError:
+                self.network = None
+        if self.network is not None:
             self.host_regex: typing.Pattern[str] | None = None
+        elif not url.host or url.host == "*":
+            self.host_regex = None
         elif url.host.startswith("*."):
             # *.example.com should match "www.example.com", but not "example.com"
             domain = re.escape(url.host[2:])
@@ -192,7 +205,14 @@ class URLPattern:
     def matches(self, other: URL) -> bool:
         if self.scheme and self.scheme != other.scheme:
             return False
-        if (
+        if self.network is not None:
+            try:
+                address = ipaddress.IPv4Address(other.host)
+            except ValueError:
+                return False
+            if address not in self.network:
+                return False
+        elif (
             self.host
             and self.host_regex is not None
             and not self.host_regex.match(other.host)
@@ -203,18 +223,31 @@ class URLPattern:
         return True
 
     @property
-    def priority(self) -> tuple[int, int, int]:
+    def priority(self) -> tuple[int, int, int, int]:
         """
         The priority allows URLPattern instances to be sortable, so that
         we can match from most specific to least specific.
         """
         # URLs with a port should take priority over URLs without a port.
         port_priority = 0 if self.port is not None else 1
-        # Longer hostnames should match first.
-        host_priority = -len(self.host)
+        # An exact host is more specific than a network containing it,
+        # and a network is more specific than no host at all. The host
+        # string length of a network must not decide against an exact
+        # host, so the kind of host sorts before its length.
+        if self.network is not None:
+            host_kind = 1
+            # A longer network prefix is more specific than a shorter one.
+            host_priority = -self.network.prefixlen
+        elif self.host:
+            host_kind = 0
+            # Longer hostnames should match first.
+            host_priority = -len(self.host)
+        else:
+            host_kind = 2
+            host_priority = 0
         # Longer schemes should match first.
         scheme_priority = -len(self.scheme)
-        return (port_priority, host_priority, scheme_priority)
+        return (port_priority, host_kind, host_priority, scheme_priority)
 
     def __hash__(self) -> int:
         return hash(self.pattern)
