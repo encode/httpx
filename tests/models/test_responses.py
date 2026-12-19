@@ -885,6 +885,20 @@ def test_link_headers(headers, expected):
     assert response.links == expected
 
 
+@pytest.mark.parametrize(
+    "params, rel, keys",
+    [
+        ('rel="next prev"', "next prev", ["next", "prev"]),
+        ('REL="next"', "next", ["next"]),
+        ('Rel="NEXT PREV"', "NEXT PREV", ["next", "prev"]),
+        ('REL="next"; rel="prev"', "next", ["next"]),
+    ],
+)
+def test_link_header_relations(params, rel, keys):
+    response = httpx.Response(200, headers={"Link": f"</page/2>; {params}"})
+    assert response.links == {key: {"url": "/page/2", "rel": rel} for key in keys}
+
+
 @pytest.mark.parametrize("header_value", (b"deflate", b"gzip", b"br"))
 def test_decode_error_with_request(header_value):
     headers = [(b"Content-Encoding", header_value)]
