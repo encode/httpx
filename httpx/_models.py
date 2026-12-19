@@ -122,7 +122,11 @@ def _parse_header_links(value: str) -> list[dict[str, str]]:
                 key, value = param.split("=")
             except ValueError:
                 break
-            link[key.strip(replace_chars)] = value.strip(replace_chars)
+            key = key.strip(replace_chars)
+            if key.lower() == "rel":
+                link.setdefault("rel", value.strip(replace_chars))
+            else:
+                link[key] = value.strip(replace_chars)
         links.append(link)
     return links
 
@@ -841,16 +845,19 @@ class Response:
     @property
     def links(self) -> dict[str | None, dict[str, str]]:
         """
-        Returns the parsed header links of the response, if any
+        Returns the parsed header links, keyed by each lowercased relation type
+        or by the target URL if no relation type is given.
         """
         header = self.headers.get("link")
         if header is None:
             return {}
 
-        return {
-            (link.get("rel") or link.get("url")): link
-            for link in _parse_header_links(header)
-        }
+        links: dict[str | None, dict[str, str]] = {}
+        for link in _parse_header_links(header):
+            relations = link.get("rel", "").lower().split()
+            for key in relations or [link["url"]]:
+                links[key] = link
+        return links
 
     @property
     def num_bytes_downloaded(self) -> int:
