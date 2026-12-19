@@ -230,14 +230,24 @@ class URLPattern:
         """
         # URLs with a port should take priority over URLs without a port.
         port_priority = 0 if self.port is not None else 1
-        # Longer hostnames should match first.
-        host_priority = -len(self.host)
+        # An exact host is more specific than a network containing it,
+        # and a network is more specific than no host at all. The host
+        # string length of a network must not decide against an exact
+        # host, so the kind of host sorts before its length.
+        if self.network is not None:
+            host_kind = 1
+            # A longer network prefix is more specific than a shorter one.
+            host_priority = -self.network.prefixlen
+        elif self.host:
+            host_kind = 0
+            # Longer hostnames should match first.
+            host_priority = -len(self.host)
+        else:
+            host_kind = 2
+            host_priority = 0
         # Longer schemes should match first.
         scheme_priority = -len(self.scheme)
-        # An exact host is more specific than any network containing it,
-        # and a longer network prefix is more specific than a shorter one.
-        network_priority = -self.network.prefixlen if self.network is not None else -33
-        return (port_priority, host_priority, scheme_priority, network_priority)
+        return (port_priority, host_kind, host_priority, scheme_priority)
 
     def __hash__(self) -> int:
         return hash(self.pattern)
