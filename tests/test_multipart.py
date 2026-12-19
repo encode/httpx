@@ -467,3 +467,21 @@ class TestHeaderParamHTML5Formatting:
         files = {"upload": (filename, b"<file content>")}
         request = httpx.Request("GET", "https://www.example.com", files=files)
         assert expected in request.read()
+
+
+def test_multipart_rejects_text_mode_temporary_file():
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".txt") as f:
+        f.write("example")
+        f.flush()
+        files = {"file": ("test.txt", f)}
+        with pytest.raises(TypeError):
+            httpx.Request("POST", "http://127.0.0.1:8000/", files=files)  # type: ignore
+
+
+def test_multipart_accepts_binary_mode_temporary_file():
+    with tempfile.NamedTemporaryFile(mode="w+b", suffix=".txt") as f:
+        f.write(b"example")
+        f.flush()
+        files = {"file": ("test.txt", f)}
+        request = httpx.Request("POST", "http://127.0.0.1:8000/", files=files)
+        assert b"example" in request.read()
