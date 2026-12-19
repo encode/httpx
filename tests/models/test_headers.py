@@ -218,6 +218,7 @@ def test_parse_header_links_no_link():
     all_links = httpx.Response(200).links
     assert all_links == {}
 
+
 def test_headers_eq_against_a_non_iterable_returns_false():
     headers = httpx.Headers({"X-Foo": "bar"})
     for other in (123, object(), None):
