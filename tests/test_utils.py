@@ -155,16 +155,19 @@ def test_pattern_priority():
         URLPattern("all://"),
     ]
 
-    # An exact host beats a network containing it, and a longer
-    # network prefix beats a shorter one.
+    # An exact host beats a network containing it, even when the
+    # network's host string is longer, and a longer network prefix
+    # beats a shorter one.
     matchers = [
         URLPattern("all://192.168.0.0/16"),
         URLPattern("all://192.168.1.0/24"),
         URLPattern("all://192.168.1.5"),
+        URLPattern("all://192.168.10.0/8"),
     ]
     random.shuffle(matchers)
     assert sorted(matchers) == [
         URLPattern("all://192.168.1.5"),
         URLPattern("all://192.168.1.0/24"),
         URLPattern("all://192.168.0.0/16"),
+        URLPattern("all://192.168.10.0/8"),
     ]
