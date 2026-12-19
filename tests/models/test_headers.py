@@ -217,3 +217,12 @@ def test_parse_header_links(value, expected):
 def test_parse_header_links_no_link():
     all_links = httpx.Response(200).links
     assert all_links == {}
+
+
+@pytest.mark.parametrize(
+    "other", [123, "plain string", object(), [("a", "b", "c")], None]
+)
+def test_headers_not_equal_to_unrelated_values(other):
+    headers = httpx.Headers({"X-Foo": "bar"})
+    assert (headers == other) is False
+    assert (headers != other) is True
