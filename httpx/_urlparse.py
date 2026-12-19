@@ -442,6 +442,10 @@ def validate_path(path: str, has_scheme: bool, has_authority: bool) -> None:
         # in which case the first path segment cannot contain a colon (":") character.
         if path.startswith(":"):
             raise InvalidURL("Relative URLs cannot have a path starting with ':'")
+        if ":" in path.partition("/")[0]:
+            raise InvalidURL(
+                "Relative URLs cannot have a colon (':') in the first path segment"
+            )
 
 
 def normalize_path(path: str) -> str:

@@ -861,3 +861,11 @@ def test_ipv6_url_copy_with_host(url_str, new_host):
     assert url.host == "::ffff:192.168.0.1"
     assert url.netloc == b"[::ffff:192.168.0.1]:1234"
     assert str(url) == "http://[::ffff:192.168.0.1]:1234"
+
+
+def test_url_relative_path_colon_in_first_segment() -> None:
+    with pytest.raises(httpx.InvalidURL) as exc:
+        httpx.URL("/a").copy_with(path="javascript:alert(1)")
+    assert "first path segment" in str(exc.value)
+    assert httpx.URL("/a").copy_with(path="a/b:c").path == "a/b:c"
+    assert httpx.URL("/a").copy_with(path="/a:b/c").path == "/a:b/c"
