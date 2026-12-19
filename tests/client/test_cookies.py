@@ -166,3 +166,18 @@ def test_cookie_persistence() -> None:
     response = client.get("http://example.org/echo_cookies")
     assert response.status_code == 200
     assert response.json() == {"cookies": "example-name=example-value"}
+
+
+def test_cookies_exclude_url_userinfo() -> None:
+    """
+    Credentials in the request URL are not treated as part of the cookie host.
+    """
+    client = httpx.Client(transport=httpx.MockTransport(get_and_set_cookies))
+
+    response = client.get("http://alice:hunter2@example.org/set_cookie")
+    assert response.status_code == 200
+    assert [cookie.domain for cookie in client.cookies.jar] == ["example.org"]
+
+    response = client.get("http://example.org/echo_cookies")
+    assert response.status_code == 200
+    assert response.json() == {"cookies": "example-name=example-value"}
