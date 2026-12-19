@@ -188,7 +188,7 @@ class URLPattern:
         if self.network is not None:
             self.host_regex: typing.Pattern[str] | None = None
         elif not url.host or url.host == "*":
-            self.host_regex: typing.Pattern[str] | None = None
+            self.host_regex = None
         elif url.host.startswith("*."):
             # *.example.com should match "www.example.com", but not "example.com"
             domain = re.escape(url.host[2:])
