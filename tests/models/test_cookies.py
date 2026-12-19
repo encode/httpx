@@ -52,6 +52,29 @@ def test_cookies_with_domain_and_path():
     assert len(cookies) == 0
 
 
+def test_cookies_clear_with_no_matching_domain():
+    cookies = httpx.Cookies()
+    cookies.set("name", "value", domain="example.com")
+    # Clearing a domain with no cookies is a no-op.
+    cookies.clear(domain="other.com")
+    assert len(cookies) == 1
+
+
+def test_cookies_clear_with_no_matching_path():
+    cookies = httpx.Cookies()
+    cookies.set("name", "value", domain="example.com", path="/subpath/1")
+    cookies.clear(domain="example.com", path="/other")
+    assert len(cookies) == 1
+
+
+def test_cookies_clear_path_requires_domain():
+    cookies = httpx.Cookies()
+    cookies.set("name", "value", domain="example.com", path="/")
+    with pytest.raises(ValueError):
+        cookies.clear(path="/")
+    assert len(cookies) == 1
+
+
 def test_multiple_set_cookie():
     jar = http.cookiejar.CookieJar()
     headers = [

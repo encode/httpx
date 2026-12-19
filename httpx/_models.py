@@ -1194,13 +1194,21 @@ class Cookies(typing.MutableMapping[str, str]):
         Delete all cookies. Optionally include a domain and path in
         order to only delete a subset of all the cookies.
         """
+        if path is not None and domain is None:
+            raise ValueError(
+                "A domain is required when clearing cookies for a specific path."
+            )
         args = []
         if domain is not None:
             args.append(domain)
         if path is not None:
-            assert domain is not None
             args.append(path)
-        self.jar.clear(*args)
+        try:
+            self.jar.clear(*args)
+        except KeyError:
+            # No cookies exist for the given domain or path,
+            # so there is nothing to delete.
+            pass
 
     def update(self, cookies: CookieTypes | None = None) -> None:  # type: ignore
         cookies = Cookies(cookies)
