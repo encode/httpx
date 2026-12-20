@@ -185,6 +185,30 @@ def test_wsgi_server_port(url: str, expected_server_port: str) -> None:
     assert server_port == expected_server_port
 
 
+def test_wsgi_path_info_is_latin1_native_string():
+    """
+    PATH_INFO is exposed as a latin-1 "native string" per the WSGI spec
+    (PEP 3333), so that applications can recover the original path bytes.
+    """
+    path_info: str | None = None
+
+    def app(environ, start_response):
+        nonlocal path_info
+        path_info = environ["PATH_INFO"]
+        start_response("200 OK", [("Content-Type", "text/plain")])
+        return [b"success"]
+
+    transport = httpx.WSGITransport(app=app)
+    with httpx.Client(transport=transport, base_url="http://testserver") as client:
+        response = client.get("/café")
+
+    assert response.status_code == 200
+    assert path_info is not None
+    # The raw request path is b"/caf\xc3\xa9" (UTF-8). Per PEP 3333 the bytes
+    # are decoded as latin-1, so round-tripping through latin-1 recovers them.
+    assert path_info.encode("latin-1").decode("utf-8") == "/café"
+
+
 def test_wsgi_server_protocol():
     server_protocol = None
 
