@@ -4,6 +4,7 @@ import io
 import itertools
 import sys
 import typing
+from urllib.parse import unquote
 
 from .._models import Request, Response
 from .._types import SyncByteStream
@@ -103,7 +104,14 @@ class WSGITransport(BaseTransport):
             "wsgi.run_once": False,
             "REQUEST_METHOD": request.method,
             "SCRIPT_NAME": self.script_name,
-            "PATH_INFO": request.url.path,
+            # PATH_INFO must be a latin-1 "native string" that holds the raw,
+            # percent-decoded path bytes, as required by the WSGI spec (PEP 3333).
+            # This lets applications recover the original bytes, e.g. via
+            # `environ["PATH_INFO"].encode("latin-1").decode("utf-8")`.
+            "PATH_INFO": unquote(
+                request.url.raw_path.split(b"?", 1)[0].decode("ascii"),
+                encoding="latin-1",
+            ),
             "QUERY_STRING": request.url.query.decode("ascii"),
             "SERVER_NAME": request.url.host,
             "SERVER_PORT": str(port),
