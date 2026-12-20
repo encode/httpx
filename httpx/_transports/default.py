@@ -71,6 +71,14 @@ __all__ = ["AsyncHTTPTransport", "HTTPTransport"]
 HTTPCORE_EXC_MAP: dict[type[Exception], type[httpx.HTTPError]] = {}
 
 
+def _is_closed_event_loop_error(exc: BaseException) -> bool:
+    """
+    Return `True` if `exc` is the `RuntimeError` raised by asyncio when a
+    transport is closed after its event loop has been closed.
+    """
+    return isinstance(exc, RuntimeError) and exc.args == ("Event loop is closed",)
+
+
 def _load_httpcore_exceptions() -> dict[type[Exception], type[httpx.HTTPError]]:
     import httpcore
 
@@ -273,7 +281,14 @@ class AsyncResponseStream(AsyncByteStream):
 
     async def aclose(self) -> None:
         if hasattr(self._httpcore_stream, "aclose"):
-            await self._httpcore_stream.aclose()
+            try:
+                await self._httpcore_stream.aclose()
+            except RuntimeError as exc:
+                # On Windows the ProactorEventLoop can be closed before all
+                # transports have finished closing. There's nothing left to
+                # clean up at that point, so don't surface the error.
+                if not _is_closed_event_loop_error(exc):
+                    raise
 
 
 class AsyncHTTPTransport(AsyncBaseTransport):
@@ -369,7 +384,11 @@ class AsyncHTTPTransport(AsyncBaseTransport):
         traceback: TracebackType | None = None,
     ) -> None:
         with map_httpcore_exceptions():
-            await self._pool.__aexit__(exc_type, exc_value, traceback)
+            try:
+                await self._pool.__aexit__(exc_type, exc_value, traceback)
+            except RuntimeError as exc:
+                if not _is_closed_event_loop_error(exc):
+                    raise
 
     async def handle_async_request(
         self,
@@ -403,4 +422,8 @@ class AsyncHTTPTransport(AsyncBaseTransport):
         )
 
     async def aclose(self) -> None:
-        await self._pool.aclose()
+        try:
+            await self._pool.aclose()
+        except RuntimeError as exc:
+            if not _is_closed_event_loop_error(exc):
+                raise

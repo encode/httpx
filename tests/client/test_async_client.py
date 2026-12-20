@@ -288,6 +288,49 @@ async def test_client_closed_state_using_with_block():
         await client.get("http://example.com")
 
 
+@pytest.mark.anyio
+async def test_aclose_ignores_closed_event_loop_error():
+    class Transport(httpx.AsyncBaseTransport):
+        async def aclose(self) -> None:
+            raise RuntimeError("Event loop is closed")
+
+    client = httpx.AsyncClient(transport=Transport())
+    await client.aclose()
+    assert client.is_closed
+
+
+@pytest.mark.anyio
+async def test_context_manager_ignores_closed_event_loop_error():
+    class Transport(httpx.AsyncBaseTransport):
+        async def aclose(self) -> None:
+            raise RuntimeError("Event loop is closed")
+
+    async with httpx.AsyncClient(transport=Transport()):
+        pass
+
+
+@pytest.mark.anyio
+async def test_aclose_does_not_ignore_other_runtime_errors():
+    class Transport(httpx.AsyncBaseTransport):
+        async def aclose(self) -> None:
+            raise RuntimeError("Something else went wrong")
+
+    client = httpx.AsyncClient(transport=Transport())
+    with pytest.raises(RuntimeError, match="Something else went wrong"):
+        await client.aclose()
+
+
+@pytest.mark.anyio
+async def test_async_http_transport_aclose_ignores_closed_event_loop_error(monkeypatch):
+    transport = httpx.AsyncHTTPTransport()
+
+    async def aclose() -> None:
+        raise RuntimeError("Event loop is closed")
+
+    monkeypatch.setattr(transport._pool, "aclose", aclose)
+    await transport.aclose()
+
+
 def unmounted(request: httpx.Request) -> httpx.Response:
     data = {"app": "unmounted"}
     return httpx.Response(200, json=data)
