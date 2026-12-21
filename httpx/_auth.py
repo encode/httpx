@@ -172,6 +172,11 @@ class NetRCAuth(Auth):
         return f"Basic {token}"
 
 
+def _sha512_256(data: bytes) -> _Hash:
+    # hashlib has no dedicated constructor for SHA-512/256.
+    return typing.cast("_Hash", hashlib.new("sha512_256", data))
+
+
 class DigestAuth(Auth):
     _ALGORITHM_TO_HASH_FUNCTION: dict[str, typing.Callable[[bytes], _Hash]] = {
         "MD5": hashlib.md5,
@@ -182,6 +187,8 @@ class DigestAuth(Auth):
         "SHA-256-SESS": hashlib.sha256,
         "SHA-512": hashlib.sha512,
         "SHA-512-SESS": hashlib.sha512,
+        "SHA-512-256": _sha512_256,
+        "SHA-512-256-SESS": _sha512_256,
     }
 
     def __init__(self, username: str | bytes, password: str | bytes) -> None:
@@ -255,7 +262,11 @@ class DigestAuth(Auth):
     def _build_auth_header(
         self, request: Request, challenge: _DigestAuthChallenge
     ) -> str:
-        hash_func = self._ALGORITHM_TO_HASH_FUNCTION[challenge.algorithm.upper()]
+        try:
+            hash_func = self._ALGORITHM_TO_HASH_FUNCTION[challenge.algorithm.upper()]
+        except KeyError as exc:
+            message = f"Unsupported digest algorithm: {challenge.algorithm!r}"
+            raise ProtocolError(message, request=request) from exc
 
         def digest(data: bytes) -> bytes:
             return hash_func(data).hexdigest().encode()
