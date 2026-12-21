@@ -796,6 +796,19 @@ def test_url_escaped_idna_host():
     assert url.raw_host == b"xn--fiqs8s.icom.museum"
 
 
+def test_url_idna_host_with_subdomain():
+    url = httpx.URL("https://www.xn--fiqs8s.icom.museum/")
+    assert url.host == "www.中国.icom.museum"
+    assert url.raw_host == b"www.xn--fiqs8s.icom.museum"
+
+
+def test_url_idna_host_invalid_label_keeps_encoded_form():
+    # Emoji domains are not valid IDNA2008; keep the encoded host
+    # instead of raising when accessing `.host`.
+    url = httpx.URL("https://www.xn--i-7iq.ws/")
+    assert url.host == "www.xn--i-7iq.ws"
+
+
 def test_url_invalid_idna_host():
     with pytest.raises(httpx.InvalidURL) as exc:
         httpx.URL("https://☃.com/")
