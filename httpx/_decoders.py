@@ -63,8 +63,19 @@ class DeflateDecoder(ContentDecoder):
     def __init__(self) -> None:
         self.first_attempt = True
         self.decompressor = zlib.decompressobj()
+        self.head = b""
 
     def decode(self, data: bytes) -> bytes:
+        if self.first_attempt:
+            data = self.head + data
+            self.head = b""
+            if len(data) < 2:
+                # A zlib header is two bytes, so a shorter first chunk decides nothing
+                # yet. The decompressor would accept it and only reject the format once
+                # more bytes arrive, which leaves no chance to fall back to raw deflate.
+                self.head = data
+                return b""
+
         was_first_attempt = self.first_attempt
         self.first_attempt = False
         try:
@@ -77,6 +88,10 @@ class DeflateDecoder(ContentDecoder):
 
     def flush(self) -> bytes:
         try:
+            if self.head:
+                data, self.head = self.head, b""
+                self.first_attempt = False
+                return self.decompressor.decompress(data) + self.decompressor.flush()
             return self.decompressor.flush()
         except zlib.error as exc:  # pragma: no cover
             raise DecodingError(str(exc)) from exc
