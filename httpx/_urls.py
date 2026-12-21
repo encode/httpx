@@ -187,8 +187,15 @@ class URL:
         """
         host: str = self._uri_reference.host
 
-        if host.startswith("xn--"):
-            host = idna.decode(host)
+        # A punycode label may appear anywhere in the hostname, not only
+        # as the leading label. eg. 'www.xn--fiqs8s.icom.museum'
+        if any(label.startswith("xn--") for label in host.split(".")):
+            try:
+                host = idna.decode(host)
+            except idna.IDNAError:
+                # Keep the encoded form for labels that are not valid
+                # IDNA2008, rather than raising on access.
+                pass
 
         return host
 
