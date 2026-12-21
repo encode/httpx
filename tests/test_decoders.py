@@ -56,6 +56,30 @@ def test_deflate_raw_split_into_chunks(chunks):
     assert response.content == body
 
 
+@pytest.mark.parametrize(
+    "chunks",
+    [
+        pytest.param(
+            lambda body: (body[i : i + 1] for i in range(len(body))),
+            id="one-byte-chunks",
+        ),
+        pytest.param(lambda body: iter([body[:1], body[1:]]), id="short-first-chunk"),
+    ],
+)
+def test_zlib_split_into_chunks(chunks):
+    """
+    The same buffering decides the format for a zlib-wrapped body, the one the header
+    check looks for: it must keep decoding when the stream arrives in pieces.
+    """
+    body = b"test 123"
+    compressed_body = zlib.compress(body)
+
+    headers = [(b"Content-Encoding", b"deflate")]
+    response = httpx.Response(200, headers=headers, content=chunks(compressed_body))
+    response.read()
+    assert response.content == body
+
+
 def test_deflate_body_shorter_than_a_zlib_header():
     """
     A body too short to hold a zlib header decides nothing about the format, so the
