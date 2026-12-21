@@ -354,9 +354,11 @@ class Headers(typing.MutableMapping[str, str]):
         return len(self._list)
 
     def __eq__(self, other: typing.Any) -> bool:
+        if other is None:
+            return False
         try:
             other_headers = Headers(other)
-        except ValueError:
+        except (ValueError, TypeError):
             return False
 
         self_list = [(key, value) for _, key, value in self._list]
