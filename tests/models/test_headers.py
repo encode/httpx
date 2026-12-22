@@ -34,7 +34,7 @@ def test_headers():
     assert repr(h) == "Headers({'a': '123', 'b': '789'})"
 
 
-@pytest.mark.parametrize("other", [None, 123, object(), [("a", "b", "c")]])
+@pytest.mark.parametrize("other", [None, 123, object(), "", b"", [("a", "b", "c")]])
 def test_headers_equality_with_unsupported_operands(other):
     headers = httpx.Headers()
     assert headers == {}

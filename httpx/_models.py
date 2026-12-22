@@ -354,7 +354,7 @@ class Headers(typing.MutableMapping[str, str]):
         return len(self._list)
 
     def __eq__(self, other: typing.Any) -> bool:
-        if other is None:
+        if other is None or isinstance(other, (str, bytes)):
             return False
         try:
             other_headers = Headers(other)
