@@ -201,3 +201,28 @@ def test_wsgi_server_protocol():
     assert response.status_code == 200
     assert response.text == "success"
     assert server_protocol == "HTTP/1.1"
+
+
+def test_wsgi_duplicate_request_headers():
+    seen_environ: dict[str, typing.Any] = {}
+
+    def app(environ, start_response):
+        seen_environ.update(environ)
+        start_response("200 OK", [("Content-Type", "text/plain")])
+        return [b"ok"]
+
+    transport = httpx.WSGITransport(app=app)
+    with httpx.Client(transport=transport) as client:
+        response = client.get(
+            "http://www.example.org/",
+            headers=[
+                ("X-Multi", "one"),
+                ("X-Multi", "two"),
+                ("Cookie", "a=1"),
+                ("Cookie", "b=2"),
+            ],
+        )
+
+    assert response.status_code == 200
+    assert seen_environ["HTTP_X_MULTI"] == "one, two"
+    assert seen_environ["HTTP_COOKIE"] == "a=1; b=2"

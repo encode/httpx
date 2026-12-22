@@ -114,7 +114,12 @@ class WSGITransport(BaseTransport):
             key = header_key.decode("ascii").upper().replace("-", "_")
             if key not in ("CONTENT_TYPE", "CONTENT_LENGTH"):
                 key = "HTTP_" + key
-            environ[key] = header_value.decode("ascii")
+            value = header_value.decode("ascii")
+            if key in environ:
+                separator = "; " if key == "HTTP_COOKIE" else ", "
+                environ[key] = f"{environ[key]}{separator}{value}"
+            else:
+                environ[key] = value
 
         seen_status = None
         seen_response_headers = None
