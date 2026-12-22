@@ -215,9 +215,8 @@ class BoundAsyncStream(AsyncByteStream):
         self._response = response
         self._start = start
 
-    async def __aiter__(self) -> typing.AsyncIterator[bytes]:
-        async for chunk in self._stream:
-            yield chunk
+    def __aiter__(self) -> typing.AsyncIterator[bytes]:
+        return self._stream.__aiter__()
 
     async def aclose(self) -> None:
         elapsed = time.perf_counter() - self._start
