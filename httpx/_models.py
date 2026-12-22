@@ -1059,10 +1059,16 @@ class Response:
         chunker = ByteChunker(chunk_size=chunk_size)
 
         with request_context(request=self._request):
-            async for raw_stream_bytes in self.stream:
-                self._num_bytes_downloaded += len(raw_stream_bytes)
-                for chunk in chunker.decode(raw_stream_bytes):
-                    yield chunk
+            stream = self.stream.__aiter__()
+            try:
+                async for raw_stream_bytes in stream:
+                    self._num_bytes_downloaded += len(raw_stream_bytes)
+                    for chunk in chunker.decode(raw_stream_bytes):
+                        yield chunk
+            finally:
+                # `async for` leaves a generator open when it stops early.
+                if isinstance(stream, typing.AsyncGenerator):
+                    await stream.aclose()
 
         for chunk in chunker.flush():
             yield chunk

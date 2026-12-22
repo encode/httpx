@@ -536,6 +536,8 @@ def test_streaming_redirect_stops_reading_large_history() -> None:
     assert redirect.num_bytes_downloaded == 2 * len(chunk)
 
 
+# Trio warns about each async generator that is left for the garbage collector.
+@pytest.mark.filterwarnings("error::pytest.PytestUnraisableExceptionWarning")
 @pytest.mark.anyio
 async def test_async_streaming_redirect_stops_reading_large_history() -> None:
     chunk = b"x" * 64 * 1024
