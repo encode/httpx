@@ -770,3 +770,56 @@ def test_sync_auth() -> None:
 
     assert response.status_code == 200
     assert response.json() == {"auth": "sync-auth"}
+
+
+@pytest.mark.parametrize(
+    "challenge",
+    [
+        'Digest Realm="httpx@example.org", Nonce="abc", Algorithm=SHA-256, Qop="auth"',
+        'Digest REALM = "httpx@example.org", NONCE = "abc", OPAQUE = "xyz"',
+    ],
+)
+def test_sync_digest_auth_case_insensitive_challenge_params(challenge: str) -> None:
+    attempts = 0
+
+    def app(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(401, headers={"www-authenticate": challenge})
+        return httpx.Response(200, json={"auth": request.headers.get("Authorization")})
+
+    auth = httpx.DigestAuth(username="user", password="password123")
+    with httpx.Client(transport=httpx.MockTransport(app)) as client:
+        response = client.get("https://example.org/", auth=auth)
+
+    assert response.status_code == 200
+    assert response.json()["auth"].startswith("Digest ")
+
+
+@pytest.mark.parametrize(
+    "challenge",
+    [
+        'Digest Realm="httpx@example.org", Nonce="abc", Algorithm=SHA-256, Qop="auth"',
+        'Digest REALM = "httpx@example.org", NONCE = "abc", OPAQUE = "xyz"',
+    ],
+)
+@pytest.mark.anyio
+async def test_async_digest_auth_case_insensitive_challenge_params(
+    challenge: str,
+) -> None:
+    attempts = 0
+
+    def app(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(401, headers={"www-authenticate": challenge})
+        return httpx.Response(200, json={"auth": request.headers.get("Authorization")})
+
+    auth = httpx.DigestAuth(username="user", password="password123")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(app)) as client:
+        response = await client.get("https://example.org/", auth=auth)
+
+    assert response.status_code == 200
+    assert response.json()["auth"].startswith("Digest ")
