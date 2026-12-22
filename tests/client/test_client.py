@@ -207,6 +207,14 @@ def test_merge_relative_url_with_path():
     assert request.url == "https://www.example.com/some/path/testing/123"
 
 
+def test_merge_network_path_reference():
+    # RFC 3986 section 4.2: "//host/path" keeps the base scheme and replaces
+    # the authority, rather than being appended to the base URL's path.
+    client = httpx.Client(base_url="https://www.example.com/some/path")
+    request = client.build_request("GET", "//other.example/testing/123")
+    assert request.url == "https://other.example/testing/123"
+
+
 def test_merge_relative_url_with_dotted_path():
     client = httpx.Client(base_url="https://www.example.com/some/path")
     request = client.build_request("GET", "../testing/123")
