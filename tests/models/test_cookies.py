@@ -96,3 +96,32 @@ def test_cookies_repr():
         "<Cookies[<Cookie foo=bar for http://blah.com />,"
         " <Cookie fizz=buzz for http://hello.com />]>"
     )
+
+
+def test_cookies_with_conflicting_names_are_present():
+    """
+    Cookies sharing a name on different domains are legal (RFC 6265), so
+    ``__getitem__`` has to raise ``CookieConflict`` for that name. Presence
+    checks and membership tests are unambiguous though, and they used to
+    propagate the same ``CookieConflict`` instead of answering.
+    """
+    cookies = httpx.Cookies()
+    cookies.set("name", "value", domain="example.com")
+    cookies.set("name", "value", domain="example.org")
+
+    assert len(cookies) == 2
+    with pytest.raises(httpx.CookieConflict):
+        cookies["name"]
+
+    assert "name" in cookies
+    assert "missing" not in cookies
+    with pytest.raises(KeyError):
+        cookies["missing"]
+
+    assert cookies.get("name", domain="example.com") == "value"
+    assert cookies.get("name", domain="example.org") == "value"
+    assert cookies.get("name", domain="missing.example") is None
+
+    del cookies["name"]
+    assert len(cookies) == 0
+    assert "name" not in cookies
