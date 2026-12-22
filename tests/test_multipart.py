@@ -52,6 +52,9 @@ def test_multipart(value, output):
         'multipart/form-data; charset=utf-8; boundary="+++"',
         'multipart/form-data; boundary="+++"',
         'multipart/form-data; boundary="+++" ;',
+        "Multipart/Form-Data; boundary=+++",
+        'MULTIPART/FORM-DATA; boundary="+++"',
+        "Multipart/form-data; charset=utf-8; boundary=+++",
     ],
 )
 def test_multipart_explicit_boundary(header: str) -> None:
