@@ -395,6 +395,11 @@ class BaseClient:
         """
         merge_url = URL(url)
         if merge_url.is_relative_url:
+            if merge_url.host:
+                # A network-path reference such as "//other.example/path" keeps the
+                # base scheme and replaces the authority (RFC 3986 section 4.2),
+                # rather than being appended to the base path.
+                return merge_url.copy_with(scheme=self.base_url.scheme)
             # To merge URLs we always append to the base URL. To get this
             # behaviour correct we always ensure the base URL ends in a '/'
             # separator, and strip any leading '/' from the merge URL.
