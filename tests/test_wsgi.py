@@ -201,3 +201,31 @@ def test_wsgi_server_protocol():
     assert response.status_code == 200
     assert response.text == "success"
     assert server_protocol == "HTTP/1.1"
+
+
+@pytest.mark.parametrize(
+    "script_name,path,expected",
+    [
+        ("/submount", "/submount/hello", "/hello"),
+        ("/submount", "/submount", ""),
+        ("/submount/", "/submount/hello", "/hello"),
+        ("/submount", "/hello", "/hello"),
+        ("/submount", "/submounting/hello", "/submounting/hello"),
+        ("", "/hello", "/hello"),
+    ],
+)
+def test_script_name_is_stripped_from_path_info(script_name, path, expected):
+    """
+    An application mounted at a subpath sees the mount point in SCRIPT_NAME and
+    only the remainder of the request path in PATH_INFO, as described in
+    PEP 3333.
+    """
+
+    def app(environ, start_response):
+        start_response("200 OK", [("Content-Type", "text/plain")])
+        return [environ["PATH_INFO"].encode("ascii")]
+
+    transport = httpx.WSGITransport(app=app, script_name=script_name)
+    with httpx.Client(transport=transport) as client:
+        response = client.get("http://testserver" + path)
+    assert response.text == expected

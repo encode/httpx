@@ -93,6 +93,16 @@ class WSGITransport(BaseTransport):
         wsgi_input = io.BytesIO(request.content)
 
         port = request.url.port or {"http": 80, "https": 443}[request.url.scheme]
+
+        # The application is mounted at `script_name`, so per PEP 3333 the
+        # remainder of the request path belongs in PATH_INFO.
+        script_name = self.script_name.rstrip("/")
+        path_info = request.url.path
+        if script_name and path_info.startswith(script_name):
+            remainder = path_info[len(script_name) :]
+            if remainder == "" or remainder.startswith("/"):
+                path_info = remainder
+
         environ = {
             "wsgi.version": (1, 0),
             "wsgi.url_scheme": request.url.scheme,
@@ -102,8 +112,8 @@ class WSGITransport(BaseTransport):
             "wsgi.multiprocess": False,
             "wsgi.run_once": False,
             "REQUEST_METHOD": request.method,
-            "SCRIPT_NAME": self.script_name,
-            "PATH_INFO": request.url.path,
+            "SCRIPT_NAME": script_name,
+            "PATH_INFO": path_info,
             "QUERY_STRING": request.url.query.decode("ascii"),
             "SERVER_NAME": request.url.host,
             "SERVER_PORT": str(port),
