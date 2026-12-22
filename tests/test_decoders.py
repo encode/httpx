@@ -62,6 +62,40 @@ def test_gzip():
     assert response.content == body
 
 
+def gzip_member(body: bytes) -> bytes:
+    compressor = zlib.compressobj(9, zlib.DEFLATED, zlib.MAX_WBITS | 16)
+    return compressor.compress(body) + compressor.flush()
+
+
+def test_gzip_multi_member():
+    # A gzip stream may consist of multiple members concatenated
+    # together (RFC 1952); every member must be decoded, not just
+    # the first one.
+    compressed_body = gzip_member(b"foo") + gzip_member(b"bar")
+    headers = [(b"Content-Encoding", b"gzip")]
+    response = httpx.Response(200, headers=headers, content=compressed_body)
+    assert response.content == b"foobar"
+
+
+def test_gzip_multi_member_across_chunks():
+    # The second member may also start in a later chunk than the
+    # one in which the first member ended.
+    headers = [(b"Content-Encoding", b"gzip")]
+    response = httpx.Response(
+        200,
+        headers=headers,
+        content=iter([gzip_member(b"foo"), gzip_member(b"bar")]),
+    )
+    assert response.read() == b"foobar"
+
+
+def test_gzip_truncated():
+    compressed_body = gzip_member(b"test 123")[:-4]
+    headers = [(b"Content-Encoding", b"gzip")]
+    with pytest.raises(httpx.DecodingError):
+        httpx.Response(200, headers=headers, content=compressed_body)
+
+
 def test_brotli():
     body = b"test 123"
     compressed_body = b"\x8b\x03\x80test 123\x03"

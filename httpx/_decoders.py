@@ -91,18 +91,37 @@ class GZipDecoder(ContentDecoder):
 
     def __init__(self) -> None:
         self.decompressor = zlib.decompressobj(zlib.MAX_WBITS | 16)
+        self.seen_data = False
 
     def decode(self, data: bytes) -> bytes:
+        if not data:
+            return b""
+        self.seen_data = True
+        output = io.BytesIO()
         try:
-            return self.decompressor.decompress(data)
+            while data:
+                if self.decompressor.eof:
+                    # A gzip stream may consist of multiple members
+                    # concatenated together (RFC 1952). Start a new
+                    # decompressor for each subsequent member, mirroring
+                    # the multi-frame handling in ZStandardDecoder.
+                    self.decompressor = zlib.decompressobj(zlib.MAX_WBITS | 16)
+                output.write(self.decompressor.decompress(data))
+                data = self.decompressor.unused_data
         except zlib.error as exc:
             raise DecodingError(str(exc)) from exc
+        return output.getvalue()
 
     def flush(self) -> bytes:
+        if not self.seen_data:
+            return b""
         try:
-            return self.decompressor.flush()
+            output = self.decompressor.flush()
         except zlib.error as exc:  # pragma: no cover
             raise DecodingError(str(exc)) from exc
+        if not self.decompressor.eof:
+            raise DecodingError("Gzip data is incomplete")
+        return output
 
 
 class BrotliDecoder(ContentDecoder):
