@@ -84,6 +84,19 @@ class DigestApp:
         return httpx.Response(401, headers=headers)
 
 
+class StreamingDigestApp(DigestApp):
+    """
+    A mock app that sends its Digest challenges with a streaming body, which
+    claims to be gzip data, but isn't.
+    """
+
+    def challenge_send(self, request: httpx.Request) -> httpx.Response:
+        challenge = super().challenge_send(request)
+        headers = {**challenge.headers, "content-encoding": "gzip"}
+        stream = httpx.ByteStream(b"not gzip data")
+        return httpx.Response(401, headers=headers, stream=stream)
+
+
 class RepeatAuth(httpx.Auth):
     """
     A mock authentication scheme that requires clients to send
@@ -683,6 +696,51 @@ def test_sync_auth_history() -> None:
     assert resp2.history == [resp1]
 
     assert len(resp1.history) == 0
+
+
+@pytest.mark.anyio
+async def test_async_streaming_auth_does_not_decode_history() -> None:
+    """
+    Test that streaming requests close the intermediate responses of an
+    authentication flow without decoding them.
+    """
+    url = "https://example.org/"
+    auth = httpx.DigestAuth(username="user", password="password123")
+    app = StreamingDigestApp()
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(app)) as client:
+        async with client.stream("GET", url, auth=auth) as response:
+            await response.aread()
+
+    assert response.status_code == 200
+    [challenge] = response.history
+    assert challenge.status_code == 401
+    assert challenge.is_closed
+    assert challenge.num_bytes_downloaded == len(b"not gzip data")
+    with pytest.raises(httpx.ResponseNotRead):
+        challenge.content  # noqa: B018
+
+
+def test_sync_streaming_auth_does_not_decode_history() -> None:
+    """
+    Test that streaming requests close the intermediate responses of an
+    authentication flow without decoding them.
+    """
+    url = "https://example.org/"
+    auth = httpx.DigestAuth(username="user", password="password123")
+    app = StreamingDigestApp()
+
+    with httpx.Client(transport=httpx.MockTransport(app)) as client:
+        with client.stream("GET", url, auth=auth) as response:
+            response.read()
+
+    assert response.status_code == 200
+    [challenge] = response.history
+    assert challenge.status_code == 401
+    assert challenge.is_closed
+    assert challenge.num_bytes_downloaded == len(b"not gzip data")
+    with pytest.raises(httpx.ResponseNotRead):
+        challenge.content  # noqa: B018
 
 
 class ConsumeBodyTransport(httpx.MockTransport):
