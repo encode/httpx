@@ -37,8 +37,8 @@ dynamic = ["readme", "version"]
 
 [project.optional-dependencies]
 brotli = [
-    "brotli; platform_python_implementation == 'CPython'",
-    "brotlicffi; platform_python_implementation != 'CPython'",
+    "brotli>=1.2.0; platform_python_implementation == 'CPython'",
+    "brotlicffi>=1.2.0.0; platform_python_implementation != 'CPython'",
 ]
 cli = [
     "click==8.*",
@@ -52,7 +52,7 @@ socks = [
     "socksio==1.*",
 ]
 zstd = [
-  "zstandard>=0.18.0",
+  "backports.zstd>=1.0.0; python_version < '3.14'",
 ]
 
 [project.scripts]
