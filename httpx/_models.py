@@ -443,7 +443,8 @@ class Request:
             # Ignore Transfer-Encoding if the Content-Length has been set explicitly.
             if key.lower() == "transfer-encoding" and "Content-Length" in self.headers:
                 continue
-            # Ignore Content-Length if Transfer-Encoding has been set explicitly.
+            # Ignore the automatically added Content-Length if Transfer-Encoding
+            # has been set explicitly.
             if key.lower() == "content-length" and "Transfer-Encoding" in self.headers:
                 continue
             self.headers.setdefault(key, value)
@@ -576,7 +577,8 @@ class Response:
             # Ignore Transfer-Encoding if the Content-Length has been set explicitly.
             if key.lower() == "transfer-encoding" and "content-length" in self.headers:
                 continue
-            # Ignore Content-Length if Transfer-Encoding has been set explicitly.
+            # Ignore the automatically added Content-Length if Transfer-Encoding
+            # has been set explicitly.
             if key.lower() == "content-length" and "transfer-encoding" in self.headers:
                 continue
             self.headers.setdefault(key, value)

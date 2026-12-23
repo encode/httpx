@@ -961,6 +961,15 @@ def test_bytes_content_with_transfer_encoding_header():
     assert response.headers == {"Transfer-Encoding": "chunked"}
 
 
+def test_bytes_content_with_explicit_framing_headers():
+    headers = {"Transfer-Encoding": "chunked", "Content-Length": "8"}
+    response = httpx.Response(200, content=b"test 123", headers=headers)
+    assert response.headers == {
+        "Transfer-Encoding": "chunked",
+        "Content-Length": "8",
+    }
+
+
 def test_response_picklable():
     response = httpx.Response(
         200,
