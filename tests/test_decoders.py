@@ -89,6 +89,30 @@ def test_gzip_multi_member_across_chunks():
     assert response.read() == b"foobar"
 
 
+@pytest.mark.parametrize("trailing", (b"\x00\x00", b"garbage", b"\n"))
+def test_gzip_trailing_bytes_ignored(trailing):
+    # Bytes after the final member (zero padding, proxy junk, a stray
+    # newline) must not fail the response; they were ignored before
+    # multi-member support and stay ignored.
+    compressed_body = gzip_member(b"foo") + trailing
+    headers = [(b"Content-Encoding", b"gzip")]
+    response = httpx.Response(200, headers=headers, content=compressed_body)
+    assert response.content == b"foo"
+
+
+def test_gzip_member_magic_split_across_chunks():
+    # The gzip magic bytes of the next member may themselves be split
+    # across chunks.
+    second = gzip_member(b"bar")
+    headers = [(b"Content-Encoding", b"gzip")]
+    response = httpx.Response(
+        200,
+        headers=headers,
+        content=iter([gzip_member(b"foo") + second[:1], second[1:]]),
+    )
+    assert response.read() == b"foobar"
+
+
 def test_gzip_truncated():
     compressed_body = gzip_member(b"test 123")[:-4]
     headers = [(b"Content-Encoding", b"gzip")]
