@@ -151,7 +151,7 @@ For maximum control on what gets sent over the wire, HTTPX supports building exp
 request = httpx.Request("GET", "https://example.com")
 ```
 
-To dispatch a `Request` instance across to the network, create a [`Client` instance](#request-instances) and use `.send()`:
+To dispatch a `Request` instance across to the network, create a [`Client` instance](#usage) and use `.send()`:
 
 ```python
 with httpx.Client() as client:
