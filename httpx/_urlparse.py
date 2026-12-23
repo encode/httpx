@@ -239,16 +239,11 @@ def urlparse(url: str = "", **kwargs: str | None) -> ParseResult:
     # Replace "netloc" with "host and "port".
     if "netloc" in kwargs:
         netloc = kwargs.pop("netloc") or ""
-        if netloc.startswith("["):
+        if netloc.startswith("[") and "]" in netloc:
             host_end = netloc.find("]")
-            if host_end != -1:
-                kwargs["host"] = netloc[: host_end + 1]
-                remainder = netloc[host_end + 1 :]
-                kwargs["port"] = (
-                    remainder[1:] if remainder.startswith(":") else remainder
-                )
-            else:
-                kwargs["host"], _, kwargs["port"] = netloc.partition(":")
+            kwargs["host"] = netloc[: host_end + 1]
+            remainder = netloc[host_end + 1 :]
+            kwargs["port"] = remainder[1:] if remainder.startswith(":") else remainder
         else:
             kwargs["host"], _, kwargs["port"] = netloc.partition(":")
 
