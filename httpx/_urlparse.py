@@ -149,9 +149,8 @@ COMPONENT_REGEX = {
 }
 
 
-# We use these simple regexs as a first pass before handing off to
+# We use this simple regex as a first pass before handing off to
 # the stdlib 'ipaddress' module for IP address validation.
-IPv4_STYLE_HOSTNAME = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$")
 IPv6_STYLE_HOSTNAME = re.compile(r"^\[.*\]$")
 
 
@@ -345,21 +344,72 @@ def urlparse(url: str = "", **kwargs: str | None) -> ParseResult:
     )
 
 
+def parse_ipv4_number(part: str) -> int | None:
+    if not part:
+        return None
+    if part[:2] in ("0x", "0X"):
+        digits = part[2:]
+        base = 16
+    elif len(part) >= 2 and part[0] == "0":
+        digits = part[1:]
+        base = 8
+    else:
+        digits = part
+        base = 10
+    if not digits:
+        return 0
+    value = 0
+    for char in digits:
+        if "0" <= char <= "9":
+            digit = ord(char) - ord("0")
+        elif "a" <= char <= "f":
+            digit = ord(char) - ord("a") + 10
+        elif "A" <= char <= "F":
+            digit = ord(char) - ord("A") + 10
+        else:
+            return None
+        if digit >= base:
+            return None
+        value = value * base + digit
+        if value > 1 << 32:
+            value = 1 << 32
+    return value
+
+
+def is_ipv4_host(host: str) -> bool:
+    parts = host.split(".")
+    if parts[-1] == "":
+        parts.pop()
+    return bool(parts) and parse_ipv4_number(parts[-1]) is not None
+
+
+def parse_ipv4(host: str) -> str | None:
+    parts = host.split(".")
+    if len(parts) == 1 and parts[0] == "":
+        return None
+    if parts[-1] == "":
+        parts.pop()
+    if len(parts) > 4:
+        return None
+    numbers: list[int] = []
+    for part in parts:
+        number = parse_ipv4_number(part)
+        if number is None:
+            return None
+        numbers.append(number)
+    if any(number > 255 for number in numbers[:-1]):
+        return None
+    if numbers[-1] >= 256 ** (5 - len(numbers)):
+        return None
+    value = numbers[-1]
+    for index, number in enumerate(numbers[:-1]):
+        value += number * 256 ** (3 - index)
+    return str(ipaddress.IPv4Address(value))
+
+
 def encode_host(host: str) -> str:
     if not host:
         return ""
-
-    elif IPv4_STYLE_HOSTNAME.match(host):
-        # Validate IPv4 hostnames like #.#.#.#
-        #
-        # From https://datatracker.ietf.org/doc/html/rfc3986/#section-3.2.2
-        #
-        # IPv4address = dec-octet "." dec-octet "." dec-octet "." dec-octet
-        try:
-            ipaddress.IPv4Address(host)
-        except ipaddress.AddressValueError:
-            raise InvalidURL(f"Invalid IPv4 address: {host!r}")
-        return host
 
     elif IPv6_STYLE_HOSTNAME.match(host):
         # Validate IPv6 hostnames like [...]
@@ -376,7 +426,21 @@ def encode_host(host: str) -> str:
             raise InvalidURL(f"Invalid IPv6 address: {host!r}")
         return host[1:-1]
 
-    elif host.isascii():
+    was_ascii = host.isascii()
+    if not was_ascii:
+        original_host = host
+        try:
+            host = idna.encode(host.lower()).decode("ascii")
+        except idna.IDNAError:
+            raise InvalidURL(f"Invalid IDNA hostname: {original_host!r}")
+
+    if is_ipv4_host(host):
+        ipv4 = parse_ipv4(host)
+        if ipv4 is None:
+            raise InvalidURL(f"Invalid IPv4 address: {host!r}")
+        return ipv4
+
+    if was_ascii:
         # Regular ASCII hostnames
         #
         # From https://datatracker.ietf.org/doc/html/rfc3986/#section-3.2.2
@@ -385,11 +449,7 @@ def encode_host(host: str) -> str:
         WHATWG_SAFE = '"`{}%|\\'
         return quote(host.lower(), safe=SUB_DELIMS + WHATWG_SAFE)
 
-    # IDNA hostnames
-    try:
-        return idna.encode(host.lower()).decode("ascii")
-    except idna.IDNAError:
-        raise InvalidURL(f"Invalid IDNA hostname: {host!r}")
+    return host
 
 
 def normalize_port(port: str | int | None, scheme: str) -> int | None:
