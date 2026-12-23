@@ -861,3 +861,15 @@ def test_ipv6_url_copy_with_host(url_str, new_host):
     assert url.host == "::ffff:192.168.0.1"
     assert url.netloc == b"[::ffff:192.168.0.1]:1234"
     assert str(url) == "http://[::ffff:192.168.0.1]:1234"
+
+
+def test_copy_with_ipv6_netloc() -> None:
+    url = httpx.URL("http://[::1]:8080/path")
+    assert url.copy_with(netloc=url.netloc) == url
+
+
+def test_uppercase_scheme_normalizes_default_port() -> None:
+    url = httpx.URL("HTTP://example.com:80")
+    assert url.port is None
+    assert str(url) == "http://example.com"
+    assert url == httpx.URL("http://example.com")
