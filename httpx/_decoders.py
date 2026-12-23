@@ -91,18 +91,51 @@ class GZipDecoder(ContentDecoder):
 
     def __init__(self) -> None:
         self.decompressor = zlib.decompressobj(zlib.MAX_WBITS | 16)
+        self.seen_data = False
+        self._pending = b""
 
     def decode(self, data: bytes) -> bytes:
+        if not data:
+            return b""
+        self.seen_data = True
+        data = self._pending + data
+        self._pending = b""
+        output = io.BytesIO()
         try:
-            return self.decompressor.decompress(data)
+            while data:
+                if self.decompressor.eof:
+                    # A gzip stream may consist of multiple members
+                    # concatenated together (RFC 1952). Start a new
+                    # decompressor for each subsequent member, mirroring
+                    # the multi-frame handling in ZStandardDecoder.
+                    # Anything that does not start with the gzip magic
+                    # bytes is trailing padding/garbage (e.g. zero
+                    # padding, as allowed by the gzip format) and is
+                    # ignored, matching the previous lenient behaviour.
+                    if data == b"\x1f":
+                        # Possible start of a member split across
+                        # chunks; wait for the next byte to decide.
+                        self._pending = data
+                        break
+                    if not data.startswith(b"\x1f\x8b"):
+                        break
+                    self.decompressor = zlib.decompressobj(zlib.MAX_WBITS | 16)
+                output.write(self.decompressor.decompress(data))
+                data = self.decompressor.unused_data
         except zlib.error as exc:
             raise DecodingError(str(exc)) from exc
+        return output.getvalue()
 
     def flush(self) -> bytes:
+        if not self.seen_data:
+            return b""
         try:
-            return self.decompressor.flush()
+            output = self.decompressor.flush()
         except zlib.error as exc:  # pragma: no cover
             raise DecodingError(str(exc)) from exc
+        if not self.decompressor.eof:
+            raise DecodingError("Gzip data is incomplete")
+        return output
 
 
 class BrotliDecoder(ContentDecoder):
