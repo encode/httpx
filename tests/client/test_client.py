@@ -460,3 +460,24 @@ def test_client_decode_text_using_explicit_encoding():
         assert response.reason_phrase == "OK"
         assert response.encoding == "ISO-8859-1"
         assert response.text == text
+
+
+def test_client_socket_options():
+    # Ensure that `socket_options` is forwarded to the underlying connection pool,
+    # matching how other transport options (e.g. `limits`, `http1`/`http2`) flow.
+    import socket
+
+    socket_options = [(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)]
+    client = httpx.Client(socket_options=socket_options)
+    assert client._transport._pool._socket_options == socket_options
+
+
+def test_client_socket_options_with_proxy(monkeypatch):
+    # `socket_options` must also reach the transport created for an environment proxy.
+    import socket
+
+    monkeypatch.setenv("HTTPS_PROXY", "https://example.com")
+    socket_options = [(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)]
+    client = httpx.Client(socket_options=socket_options, trust_env=True)
+    proxy_transport = client._transport_for_url(httpx.URL("https://example.org"))
+    assert proxy_transport._pool._socket_options == socket_options
