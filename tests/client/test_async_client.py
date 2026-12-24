@@ -373,3 +373,13 @@ async def test_server_extensions(server):
         response = await client.get(url)
     assert response.status_code == 200
     assert response.extensions["http_version"] == b"HTTP/1.1"
+
+
+@pytest.mark.anyio
+async def test_async_client_socket_options():
+    # `socket_options` is forwarded to the underlying async connection pool.
+    import socket
+
+    socket_options = [(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)]
+    async with httpx.AsyncClient(socket_options=socket_options) as client:
+        assert client._transport._pool._socket_options == socket_options
