@@ -3,7 +3,6 @@ from __future__ import annotations
 import hashlib
 import os
 import re
-import time
 import typing
 from base64 import b64encode
 from urllib.request import parse_http_list
@@ -301,12 +300,7 @@ class DigestAuth(Auth):
         return "Digest " + self._get_header_value(format_args)
 
     def _get_client_nonce(self, nonce_count: int, nonce: bytes) -> bytes:
-        s = str(nonce_count).encode()
-        s += nonce
-        s += time.ctime().encode()
-        s += os.urandom(8)
-
-        return hashlib.sha1(s).hexdigest()[:16].encode()
+        return os.urandom(8).hex().encode()
 
     def _get_header_value(self, header_fields: dict[str, bytes]) -> str:
         NON_QUOTED_FIELDS = ("algorithm", "qop", "nc")

@@ -306,3 +306,14 @@ def test_digest_auth_rfc_7616_sha_256(monkeypatch):
     response = httpx.Response(content=b"Hello, world!", status_code=200)
     with pytest.raises(StopIteration):
         flow.send(response)
+
+
+def test_digest_auth_client_nonce_format_and_uniqueness() -> None:
+    auth = httpx.DigestAuth(username="user", password="secret")
+    nonce_1 = auth._get_client_nonce(1, b"server-nonce")
+    nonce_2 = auth._get_client_nonce(1, b"server-nonce")
+
+    assert isinstance(nonce_1, bytes)
+    assert len(nonce_1) == 16
+    assert all(c in b"0123456789abcdef" for c in nonce_1)
+    assert nonce_1 != nonce_2
