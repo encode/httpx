@@ -129,7 +129,7 @@ If you need finer-grained control on the merging of client-level and request-lev
 
 Additionally, `Client` accepts some configuration options that aren't available at the request level.
 
-For example, `base_url` allows you to prepend an URL to all outgoing requests:
+For example, `base_url` allows you to prepend a URL to all outgoing requests:
 
 ```pycon
 >>> with httpx.Client(base_url='http://httpbin.org') as client:
@@ -233,7 +233,7 @@ with tempfile.NamedTemporaryFile() as download_file:
 
 ## Monitoring upload progress
 
-If you need to monitor upload progress of large responses, you can use request content generator streaming.
+If you need to monitor upload progress of large requests, you can use request content generator streaming.
 
 For example, showing a progress bar using the [`tqdm`](https://github.com/tqdm/tqdm) library.
 
@@ -312,7 +312,7 @@ MIME header field.
 !!! tip
     It is safe to upload large files this way. File uploads are streaming by default, meaning that only one chunk will be loaded into memory at a time.
 
- Non-file data fields can be included in the multipart form using by passing them to `data=...`.
+Non-file data fields can be included in the multipart form by passing them to `data=...`.
 
 You can also send multiple files in one go with a multiple file field form.
 To do that, pass a list of `(field, <file>)` items instead of a dictionary, allowing you to pass multiple items with the same `field`.
