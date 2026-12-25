@@ -162,6 +162,7 @@ class Headers(typing.MutableMapping[str, str]):
                 self._list.append((bytes_key, bytes_key.lower(), bytes_value))
 
         self._encoding = encoding
+        self._detected_encoding: str | None = None
 
     @property
     def encoding(self) -> str:
@@ -169,7 +170,9 @@ class Headers(typing.MutableMapping[str, str]):
         Header encoding is mandated as ascii, but we allow fallbacks to utf-8
         or iso-8859-1.
         """
-        if self._encoding is None:
+        if self._encoding is not None:
+            return self._encoding
+        if self._detected_encoding is None:
             for encoding in ["ascii", "utf-8"]:
                 for key, value in self.raw:
                     try:
@@ -180,13 +183,13 @@ class Headers(typing.MutableMapping[str, str]):
                 else:
                     # The else block runs if 'break' did not occur, meaning
                     # all values fitted the encoding.
-                    self._encoding = encoding
+                    self._detected_encoding = encoding
                     break
             else:
                 # The ISO-8859-1 encoding covers all 256 code points in a byte,
                 # so will never raise decode errors.
-                self._encoding = "iso-8859-1"
-        return self._encoding
+                self._detected_encoding = "iso-8859-1"
+        return self._detected_encoding
 
     @encoding.setter
     def encoding(self, value: str) -> None:
@@ -277,9 +280,10 @@ class Headers(typing.MutableMapping[str, str]):
             if key in self:
                 self.pop(key)
         self._list.extend(headers._list)
+        self._detected_encoding = None
 
     def copy(self) -> Headers:
-        return Headers(self, encoding=self.encoding)
+        return Headers(self, encoding=self._encoding)
 
     def __getitem__(self, key: str) -> str:
         """
@@ -324,6 +328,7 @@ class Headers(typing.MutableMapping[str, str]):
             self._list[idx] = (set_key, lookup_key, set_value)
         else:
             self._list.append((set_key, lookup_key, set_value))
+        self._detected_encoding = None
 
     def __delitem__(self, key: str) -> None:
         """
@@ -342,6 +347,7 @@ class Headers(typing.MutableMapping[str, str]):
 
         for idx in reversed(pop_indexes):
             del self._list[idx]
+        self._detected_encoding = None
 
     def __contains__(self, key: typing.Any) -> bool:
         header_key = key.lower().encode(self.encoding)

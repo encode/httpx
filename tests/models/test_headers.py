@@ -155,6 +155,55 @@ def test_headers_decode_explicit_encoding():
     assert headers.encoding == "iso-8859-1"
 
 
+def test_headers_auto_encoding_not_pinned_by_reads():
+    headers = httpx.Headers()
+    assert "a" not in headers
+    headers["b"] = "café"
+    assert headers["b"] == "café"
+    assert headers.encoding == "utf-8"
+
+    headers = httpx.Headers({"a": "1"})
+    assert headers.get("a") == "1"
+    headers_copy = headers.copy()
+    headers_copy["b"] = "café"
+    assert headers_copy["b"] == "café"
+    assert headers_copy.encoding == "utf-8"
+
+
+def test_headers_update_invalidates_detected_encoding():
+    headers = httpx.Headers({"a": "1"})
+    headers.update({b"b": "café".encode("utf-8")})
+    assert headers["b"] == "café"
+    assert headers.encoding == "utf-8"
+
+    headers = httpx.Headers({b"a": "café".encode("utf-8")})
+    headers.update({b"b": "ÿ".encode("iso-8859-1")})
+    assert headers["b"] == "ÿ"
+    assert headers.encoding == "iso-8859-1"
+
+
+def test_headers_delete_invalidates_detected_encoding():
+    headers = httpx.Headers({b"a": "ÿ".encode("iso-8859-1")})
+    assert headers.encoding == "iso-8859-1"
+    del headers["a"]
+    headers["b"] = "café"
+    assert headers["b"] == "café"
+    assert headers.encoding == "utf-8"
+
+
+def test_headers_explicit_encoding_preserved_across_mutations_and_copy():
+    headers = httpx.Headers({"a": "1"}, encoding="ascii")
+    headers_copy = headers.copy()
+    assert headers_copy.encoding == "ascii"
+    with pytest.raises(UnicodeEncodeError):
+        headers_copy["b"] = "café"
+
+    headers = httpx.Headers({b"a": "café".encode("utf-8")})
+    headers.encoding = "iso-8859-1"
+    headers.update({b"b": b"1"})
+    assert headers.encoding == "iso-8859-1"
+
+
 def test_multiple_headers():
     """
     `Headers.get_list` should support both split_commas=False and split_commas=True.
