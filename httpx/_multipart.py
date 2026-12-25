@@ -7,6 +7,7 @@ import re
 import typing
 from pathlib import Path
 
+from ._exceptions import StreamConsumed
 from ._types import (
     AsyncByteStream,
     FileContent,
@@ -167,6 +168,7 @@ class FileField:
         self.filename = filename
         self.file = fileobj
         self.headers = headers
+        self._is_consumed = False
 
     def get_length(self) -> int | None:
         headers = self.render_headers()
@@ -200,16 +202,25 @@ class FileField:
 
         return self._headers
 
+    def _rewind(self) -> None:
+        assert not isinstance(self.file, (str, bytes))
+        if hasattr(self.file, "seek"):
+            try:
+                self.file.seek(0)
+                return
+            except OSError:
+                pass
+
+        if self._is_consumed:
+            raise StreamConsumed()
+
     def render_data(self) -> typing.Iterator[bytes]:
         if isinstance(self.file, (str, bytes)):
             yield to_bytes(self.file)
             return
 
-        if hasattr(self.file, "seek"):
-            try:
-                self.file.seek(0)
-            except io.UnsupportedOperation:
-                pass
+        self._rewind()
+        self._is_consumed = True
 
         chunk = self.file.read(self.CHUNK_SIZE)
         while chunk:
@@ -256,6 +267,10 @@ class MultipartStream(SyncByteStream, AsyncByteStream):
             yield FileField(name=name, value=value)
 
     def iter_chunks(self) -> typing.Iterator[bytes]:
+        for field in self.fields:
+            if isinstance(field, FileField) and field._is_consumed:
+                field._rewind()
+
         for field in self.fields:
             yield b"--%s\r\n" % self.boundary
             yield from field.render()
