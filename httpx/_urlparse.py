@@ -239,7 +239,13 @@ def urlparse(url: str = "", **kwargs: str | None) -> ParseResult:
     # Replace "netloc" with "host and "port".
     if "netloc" in kwargs:
         netloc = kwargs.pop("netloc") or ""
-        kwargs["host"], _, kwargs["port"] = netloc.partition(":")
+        if netloc.startswith("["):
+            # An IPv6 literal has colons of its own; its closing bracket ends it.
+            host, _, rest = netloc.partition("]")
+            kwargs["host"] = f"{host}]"
+            kwargs["port"] = rest[1:] if rest.startswith(":") else None
+        else:
+            kwargs["host"], _, kwargs["port"] = netloc.partition(":")
 
     # Replace "username" and/or "password" with "userinfo".
     if "username" in kwargs or "password" in kwargs:
@@ -318,7 +324,7 @@ def urlparse(url: str = "", **kwargs: str | None) -> ParseResult:
     parsed_scheme: str = scheme.lower()
     parsed_userinfo: str = quote(userinfo, safe=USERINFO_SAFE)
     parsed_host: str = encode_host(host)
-    parsed_port: int | None = normalize_port(port, scheme)
+    parsed_port: int | None = normalize_port(port, parsed_scheme)
 
     has_scheme = parsed_scheme != ""
     has_authority = (
