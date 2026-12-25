@@ -134,3 +134,12 @@ def test_queryparams_are_hashable():
     )
 
     assert len(set(params)) == 2
+
+
+def test_queryparams_equal_regardless_of_order_have_equal_hashes():
+    original = httpx.QueryParams("a=1&a=2&b=3")
+    reordered = httpx.QueryParams("b=3&a=2&a=1")
+
+    assert original == reordered
+    assert hash(original) == hash(reordered)
+    assert {original: "cached"}[reordered] == "cached"
