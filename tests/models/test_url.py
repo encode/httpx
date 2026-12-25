@@ -830,11 +830,19 @@ def test_url_valid_ipv4():
         ("2130706433。", "127.0.0.1"),
         ("0x7f000001。", "127.0.0.1"),
         ("127．0．0．1", "127.0.0.1"),
+        ("%31%32%37.0.0.1", "127.0.0.1"),
+        ("%31%32%37%E3%80%821", "127.0.0.1"),
+        ("%30%78%63%30%2e%30%32%35%30.01", "192.168.0.1"),
     ],
 )
 def test_url_normalized_ipv4(host, expected):
     url = httpx.URL(f"https://{host}/")
     assert url.host == expected
+
+
+def test_url_percent_encoded_non_numeric_host_preserved():
+    url = httpx.URL("https://example%80.com/")
+    assert url.host == "example%80.com"
 
 
 def test_parse_ipv4_empty_host():
@@ -858,6 +866,11 @@ def test_url_invalid_ipv4():
         "1..2.3",
         "1.z.3",
         "0178.0.0.1",
+        "1.2.3.08",
+        "1.2.3.08.",
+        "1.2.3.09",
+        "1.2.3.018",
+        "08",
         "example.123",
         "foo.0x1",
     ],
@@ -866,6 +879,12 @@ def test_url_invalid_numeric_ipv4(host):
     with pytest.raises(httpx.InvalidURL) as exc:
         httpx.URL(f"https://{host}/")
     assert str(exc.value) == f"Invalid IPv4 address: {host!r}"
+
+
+def test_url_invalid_percent_encoded_numeric_ipv4():
+    with pytest.raises(httpx.InvalidURL) as exc:
+        httpx.URL("https://%31.2.3.08/")
+    assert str(exc.value) == "Invalid IPv4 address: '1.2.3.08'"
 
 
 def test_url_invalid_numeric_ipv4_with_idna_separator():

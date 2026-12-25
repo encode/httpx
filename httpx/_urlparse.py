@@ -21,6 +21,7 @@ from __future__ import annotations
 import ipaddress
 import re
 import typing
+from urllib.parse import unquote_to_bytes
 
 import idna
 
@@ -380,7 +381,20 @@ def is_ipv4_host(host: str) -> bool:
     parts = host.split(".")
     if parts[-1] == "":
         parts.pop()
-    return bool(parts) and parse_ipv4_number(parts[-1]) is not None
+    last = parts[-1] if parts else ""
+    if last and all("0" <= char <= "9" for char in last):
+        return True
+    return parse_ipv4_number(last) is not None
+
+
+def decode_percent_encoded_host(host: str) -> str | None:
+    try:
+        decoded = unquote_to_bytes(host).decode("utf-8")
+        if not decoded.isascii():
+            decoded = idna.encode(decoded.lower()).decode("ascii")
+    except (UnicodeDecodeError, idna.IDNAError):
+        return None
+    return decoded
 
 
 def parse_ipv4(host: str) -> str | None:
@@ -434,10 +448,16 @@ def encode_host(host: str) -> str:
         except idna.IDNAError:
             raise InvalidURL(f"Invalid IDNA hostname: {original_host!r}")
 
-    if is_ipv4_host(host):
-        ipv4 = parse_ipv4(host)
+    ipv4_host = host
+    if "%" in host:
+        decoded_host = decode_percent_encoded_host(host)
+        if decoded_host is not None:
+            ipv4_host = decoded_host
+
+    if is_ipv4_host(ipv4_host):
+        ipv4 = parse_ipv4(ipv4_host)
         if ipv4 is None:
-            raise InvalidURL(f"Invalid IPv4 address: {host!r}")
+            raise InvalidURL(f"Invalid IPv4 address: {ipv4_host!r}")
         return ipv4
 
     if was_ascii:
