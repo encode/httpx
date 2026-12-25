@@ -1,6 +1,7 @@
 import pytest
 
 import httpx
+from httpx._urlparse import parse_ipv4
 
 # Tests for `httpx.URL` instantiation and property accessors.
 
@@ -229,10 +230,11 @@ def test_url_percent_escape_host():
     assert url.host == "exam%20le.com"
 
 
-def test_url_ipv4_like_host():
-    """rare host names used to quality as IPv4"""
-    url = httpx.URL("https://023b76x43144/")
-    assert url.host == "023b76x43144"
+@pytest.mark.parametrize("host", ["023b76x43144", "example.123abc"])
+def test_url_ipv4_like_host(host):
+    """rare host names that should not be treated as numeric IPv4"""
+    url = httpx.URL(f"https://{host}/")
+    assert url.host == host
 
 
 # Tests for different port types
@@ -810,10 +812,85 @@ def test_url_valid_ipv4():
     assert url.host == "1.2.3.4"
 
 
+@pytest.mark.parametrize(
+    "host, expected",
+    [
+        ("1.2.3.4", "1.2.3.4"),
+        ("2130706433", "127.0.0.1"),
+        ("0x7f000001", "127.0.0.1"),
+        ("0X7F000001", "127.0.0.1"),
+        ("017700000001", "127.0.0.1"),
+        ("127.1", "127.0.0.1"),
+        ("0177.0.0.1", "127.0.0.1"),
+        ("127.0.0.1.", "127.0.0.1"),
+        ("3221225985", "192.0.2.1"),
+        ("0x", "0.0.0.0"),  # WHATWG parses empty digits after 0x as 0.
+        ("127。1", "127.0.0.1"),
+        ("0177。0。0。1", "127.0.0.1"),
+        ("2130706433。", "127.0.0.1"),
+        ("0x7f000001。", "127.0.0.1"),
+        ("127．0．0．1", "127.0.0.1"),
+        ("%31%32%37.0.0.1", "127.0.0.1"),
+        ("%31%32%37%E3%80%821", "127.0.0.1"),
+        ("%30%78%63%30%2e%30%32%35%30.01", "192.168.0.1"),
+    ],
+)
+def test_url_normalized_ipv4(host, expected):
+    url = httpx.URL(f"https://{host}/")
+    assert url.host == expected
+
+
+def test_url_percent_encoded_non_numeric_host_preserved():
+    url = httpx.URL("https://example%80.com/")
+    assert url.host == "example%80.com"
+
+
+def test_parse_ipv4_empty_host():
+    assert parse_ipv4("") is None
+
+
 def test_url_invalid_ipv4():
     with pytest.raises(httpx.InvalidURL) as exc:
         httpx.URL("https://999.999.999.999/")
     assert str(exc.value) == "Invalid IPv4 address: '999.999.999.999'"
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "1.2.3.4.5",
+        "256.0.0.1",
+        "0x100000000",
+        "0x10000000000000000",
+        "1.2.3.256",
+        "1..2.3",
+        "1.z.3",
+        "0178.0.0.1",
+        "1.2.3.08",
+        "1.2.3.08.",
+        "1.2.3.09",
+        "1.2.3.018",
+        "08",
+        "example.123",
+        "foo.0x1",
+    ],
+)
+def test_url_invalid_numeric_ipv4(host):
+    with pytest.raises(httpx.InvalidURL) as exc:
+        httpx.URL(f"https://{host}/")
+    assert str(exc.value) == f"Invalid IPv4 address: {host!r}"
+
+
+def test_url_invalid_percent_encoded_numeric_ipv4():
+    with pytest.raises(httpx.InvalidURL) as exc:
+        httpx.URL("https://%31.2.3.08/")
+    assert str(exc.value) == "Invalid IPv4 address: '1.2.3.08'"
+
+
+def test_url_invalid_numeric_ipv4_with_idna_separator():
+    with pytest.raises(httpx.InvalidURL) as exc:
+        httpx.URL("https://foo。123/")
+    assert str(exc.value) == "Invalid IPv4 address: 'foo.123'"
 
 
 # Tests for IPv6 hostname support.
