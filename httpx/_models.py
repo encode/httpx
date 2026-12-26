@@ -310,8 +310,8 @@ class Headers(typing.MutableMapping[str, str]):
         Set the header `key` to `value`, removing any duplicate entries.
         Retains insertion order.
         """
-        set_key = key.encode(self._encoding or "utf-8")
-        set_value = value.encode(self._encoding or "utf-8")
+        encoding = self._encoding or "utf-8"
+        set_key = key.encode(encoding)
         lookup_key = set_key.lower()
 
         found_indexes = [
@@ -319,6 +319,17 @@ class Headers(typing.MutableMapping[str, str]):
             for idx, (_, item_key, _) in enumerate(self._list)
             if item_key == lookup_key
         ]
+
+        if self._encoding is None and not value.isascii():
+            # Only headers that survive the replacement can force Latin-1 decoding.
+            remaining = self
+            if found_indexes:
+                remaining = Headers(
+                    [(k, v) for k, lower, v in self._list if lower != lookup_key]
+                )
+            if remaining.encoding == "iso-8859-1":
+                encoding = "iso-8859-1"
+        set_value = value.encode(encoding)
 
         for idx in reversed(found_indexes[1:]):
             del self._list[idx]

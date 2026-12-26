@@ -170,6 +170,26 @@ def test_headers_auto_encoding_not_pinned_by_reads():
     assert headers_copy.encoding == "utf-8"
 
 
+def test_headers_write_preserves_detected_latin_1():
+    headers = httpx.Headers({b"a": b"\xff"})
+    assert headers.encoding == "iso-8859-1"
+    headers["b"] = "café"
+    assert headers["b"] == "café"
+    assert headers["a"] == "ÿ"
+
+    with pytest.raises(UnicodeEncodeError):
+        headers["b"] = "☃"
+    assert headers["b"] == "café"
+
+
+def test_headers_replace_last_latin_1_value():
+    headers = httpx.Headers([(b"A", b"\xff"), (b"a", b"\xfe"), (b"b", b"ok")])
+    assert headers.encoding == "iso-8859-1"
+    headers["a"] = "☃"
+    assert headers["a"] == "☃"
+    assert headers.encoding == "utf-8"
+
+
 def test_headers_update_invalidates_detected_encoding():
     headers = httpx.Headers({"a": "1"})
     headers.update({b"b": "café".encode("utf-8")})
