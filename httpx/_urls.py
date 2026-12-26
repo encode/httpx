@@ -458,6 +458,7 @@ class QueryParams(typing.Mapping[str, str]):
             self._dict = {
                 str(k): [primitive_value_to_str(item) for item in v]
                 for k, v in dict_value.items()
+                if v
             }
 
     def keys(self) -> typing.KeysView[str]:
