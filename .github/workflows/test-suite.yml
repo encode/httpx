@@ -26,9 +26,21 @@ jobs:
         run: "scripts/install"
       - name: "Run linting checks"
         run: "scripts/check"
-      - name: "Build package & docs"
-        run: "scripts/build"
       - name: "Run tests"
         run: "scripts/test"
       - name: "Enforce coverage"
         run: "scripts/coverage"
+
+  build:
+    name: "Build package & docs"
+    runs-on: "ubuntu-latest"
+
+    steps:
+      - uses: "actions/checkout@v4"
+      - uses: "actions/setup-python@v6"
+        with:
+          python-version: "3.13"
+      - name: "Install dependencies"
+        run: "scripts/install"
+      - name: "Build package & docs"
+        run: "scripts/build"
