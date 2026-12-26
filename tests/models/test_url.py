@@ -609,6 +609,18 @@ def test_url_copywith_ipv6_netloc():
     assert str(new) == "http://[::1]:8080/path"
 
 
+@pytest.mark.parametrize("netloc", [b"[::1]junk", b"[::1"])
+def test_url_copywith_malformed_ipv6_netloc(netloc):
+    url = httpx.URL("http://[::1]/")
+    with pytest.raises(httpx.InvalidURL):
+        url.copy_with(netloc=netloc)
+
+
+def test_url_copywith_ipv6_netloc_without_port():
+    url = httpx.URL("http://[::1]/")
+    assert str(url.copy_with(netloc=b"[::1]")) == "http://[::1]/"
+
+
 def test_url_default_port_is_dropped_for_an_uppercase_scheme():
     url = httpx.URL("HTTP://example.com:80")
     assert url.port is None

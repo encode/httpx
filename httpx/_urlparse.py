@@ -241,9 +241,11 @@ def urlparse(url: str = "", **kwargs: str | None) -> ParseResult:
         netloc = kwargs.pop("netloc") or ""
         if netloc.startswith("["):
             # An IPv6 literal has colons of its own; its closing bracket ends it.
-            host, _, rest = netloc.partition("]")
+            host, bracket, rest = netloc.partition("]")
+            if not bracket or (rest and not rest.startswith(":")):
+                raise InvalidURL(f"Invalid netloc: {netloc!r}")
             kwargs["host"] = f"{host}]"
-            kwargs["port"] = rest[1:] if rest.startswith(":") else None
+            kwargs["port"] = rest[1:] if rest else None
         else:
             kwargs["host"], _, kwargs["port"] = netloc.partition(":")
 
