@@ -134,3 +134,14 @@ def test_queryparams_are_hashable():
     )
 
     assert len(set(params)) == 2
+
+
+def test_queryparams_omit_empty_sequences():
+    params = httpx.QueryParams({"skip_list": [], "skip_tuple": (), "blank": None})
+
+    assert list(params.items()) == [("blank", "")]
+    assert list(params.values()) == [""]
+    assert "skip_list" not in params
+    assert params.get("skip_list", "default") == "default"
+    assert str(params) == "blank="
+    assert not httpx.QueryParams({"skip": []})
