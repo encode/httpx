@@ -11,6 +11,7 @@ jobs:
   tests:
     name: "Python ${{ matrix.python-version }}"
     runs-on: "ubuntu-latest"
+    timeout-minutes: 15
 
     strategy:
       matrix:
@@ -18,10 +19,13 @@ jobs:
 
     steps:
       - uses: "actions/checkout@v4"
+        with:
+          fetch-depth: 1
       - uses: "actions/setup-python@v6"
         with:
           python-version: "${{ matrix.python-version }}"
           allow-prereleases: true
+          cache: "pip"
       - name: "Install dependencies"
         run: "scripts/install"
       - name: "Run linting checks"

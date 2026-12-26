@@ -5,19 +5,26 @@ on:
     tags:
       - '*'
 
+permissions:
+  contents: read
+
 jobs:
   publish:
     name: "Publish release"
     runs-on: "ubuntu-latest"
+    timeout-minutes: 15
 
     environment:
        name: deploy
 
     steps:
       - uses: "actions/checkout@v4"
+        with:
+          fetch-depth: 1
       - uses: "actions/setup-python@v6"
         with:
           python-version: "3.13"
+          cache: "pip"
       - name: "Install dependencies"
         run: "scripts/install"
       - name: "Build package & docs"
