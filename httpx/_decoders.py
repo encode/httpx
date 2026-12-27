@@ -231,37 +231,62 @@ class ByteChunker:
     """
 
     def __init__(self, chunk_size: int | None = None) -> None:
-        self._buffer = io.BytesIO()
+        self._buffer: list[bytes] = []
+        self._buffer_len = 0
         self._chunk_size = chunk_size
 
     def decode(self, content: bytes) -> list[bytes]:
-        if self._chunk_size is None:
+        chunk_size = self._chunk_size
+        if chunk_size is None:
             return [content] if content else []
 
-        self._buffer.write(content)
-        if self._buffer.tell() >= self._chunk_size:
-            value = self._buffer.getvalue()
-            chunks = [
-                value[i : i + self._chunk_size]
-                for i in range(0, len(value), self._chunk_size)
-            ]
-            if len(chunks[-1]) == self._chunk_size:
-                self._buffer.seek(0)
-                self._buffer.truncate()
-                return chunks
-            else:
-                self._buffer.seek(0)
-                self._buffer.write(chunks[-1])
-                self._buffer.truncate()
-                return chunks[:-1]
-        else:
+        if chunk_size <= 0:
+            if chunk_size == 0:
+                raise ValueError("range() arg 3 must not be zero")
+            raise IndexError("list index out of range")
+
+        if not content:
             return []
 
+        buffered = self._buffer_len
+        if buffered + len(content) < chunk_size:
+            self._buffer.append(content)
+            self._buffer_len = buffered + len(content)
+            return []
+
+        if buffered:
+            offset = chunk_size - buffered
+            first_chunk = b"".join((*self._buffer, memoryview(content)[:offset]))
+            self._buffer.clear()
+            self._buffer_len = 0
+            remaining = len(content) - offset
+            full_end = offset + remaining - (remaining % chunk_size)
+            chunks = [first_chunk]
+            if full_end > offset:
+                chunks.extend(
+                    [
+                        content[i : i + chunk_size]
+                        for i in range(offset, full_end, chunk_size)
+                    ]
+                )
+        else:
+            full_end = len(content) - (len(content) % chunk_size)
+            chunks = [
+                content[i : i + chunk_size] for i in range(0, full_end, chunk_size)
+            ]
+
+        if full_end < len(content):
+            self._buffer.append(content[full_end:])
+            self._buffer_len = len(content) - full_end
+        return chunks
+
     def flush(self) -> list[bytes]:
-        value = self._buffer.getvalue()
-        self._buffer.seek(0)
-        self._buffer.truncate()
-        return [value] if value else []
+        if not self._buffer:
+            return []
+        value = b"".join(self._buffer)
+        self._buffer.clear()
+        self._buffer_len = 0
+        return [value]
 
 
 class TextChunker:
@@ -270,37 +295,63 @@ class TextChunker:
     """
 
     def __init__(self, chunk_size: int | None = None) -> None:
-        self._buffer = io.StringIO()
+        self._buffer: list[str] = []
+        self._buffer_len = 0
         self._chunk_size = chunk_size
 
     def decode(self, content: str) -> list[str]:
-        if self._chunk_size is None:
+        chunk_size = self._chunk_size
+        if chunk_size is None:
             return [content] if content else []
 
-        self._buffer.write(content)
-        if self._buffer.tell() >= self._chunk_size:
-            value = self._buffer.getvalue()
-            chunks = [
-                value[i : i + self._chunk_size]
-                for i in range(0, len(value), self._chunk_size)
-            ]
-            if len(chunks[-1]) == self._chunk_size:
-                self._buffer.seek(0)
-                self._buffer.truncate()
-                return chunks
-            else:
-                self._buffer.seek(0)
-                self._buffer.write(chunks[-1])
-                self._buffer.truncate()
-                return chunks[:-1]
-        else:
+        if chunk_size <= 0:
+            if chunk_size == 0:
+                raise ValueError("range() arg 3 must not be zero")
+            raise IndexError("list index out of range")
+
+        if not content:
             return []
 
+        buffered = self._buffer_len
+        if buffered + len(content) < chunk_size:
+            self._buffer.append(content)
+            self._buffer_len = buffered + len(content)
+            return []
+
+        if buffered:
+            offset = chunk_size - buffered
+            self._buffer.append(content[:offset])
+            first_chunk = "".join(self._buffer)
+            self._buffer.clear()
+            self._buffer_len = 0
+            remaining = len(content) - offset
+            full_end = offset + remaining - (remaining % chunk_size)
+            chunks = [first_chunk]
+            if full_end > offset:
+                chunks.extend(
+                    [
+                        content[i : i + chunk_size]
+                        for i in range(offset, full_end, chunk_size)
+                    ]
+                )
+        else:
+            full_end = len(content) - (len(content) % chunk_size)
+            chunks = [
+                content[i : i + chunk_size] for i in range(0, full_end, chunk_size)
+            ]
+
+        if full_end < len(content):
+            self._buffer.append(content[full_end:])
+            self._buffer_len = len(content) - full_end
+        return chunks
+
     def flush(self) -> list[str]:
-        value = self._buffer.getvalue()
-        self._buffer.seek(0)
-        self._buffer.truncate()
-        return [value] if value else []
+        if not self._buffer:
+            return []
+        value = "".join(self._buffer)
+        self._buffer.clear()
+        self._buffer_len = 0
+        return [value]
 
 
 class TextDecoder:
@@ -318,6 +369,10 @@ class TextDecoder:
         return self.decoder.decode(b"", True)
 
 
+# See https://docs.python.org/3/library/stdtypes.html#str.splitlines
+_NEWLINE_CHARS = frozenset("\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029")
+
+
 class LineDecoder:
     """
     Handles incrementally reading lines from text.
@@ -331,9 +386,6 @@ class LineDecoder:
         self.trailing_cr: bool = False
 
     def decode(self, text: str) -> list[str]:
-        # See https://docs.python.org/3/library/stdtypes.html#str.splitlines
-        NEWLINE_CHARS = "\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"
-
         # We always push a trailing `\r` into the next decode iteration.
         if self.trailing_cr:
             text = "\r" + text
@@ -347,7 +399,7 @@ class LineDecoder:
             # because other httpx internals filter out this value
             return []  # pragma: no cover
 
-        trailing_newline = text[-1] in NEWLINE_CHARS
+        trailing_newline = text[-1] in _NEWLINE_CHARS
         lines = text.splitlines()
 
         if len(lines) == 1 and not trailing_newline:
@@ -358,13 +410,13 @@ class LineDecoder:
         if self.buffer:
             # Include any existing buffer in the first portion of the
             # splitlines result.
-            lines = ["".join(self.buffer) + lines[0]] + lines[1:]
-            self.buffer = []
+            lines[0] = "".join(self.buffer) + lines[0]
+            self.buffer.clear()
 
         if not trailing_newline:
             # If the last segment of splitlines is not newline terminated,
             # then drop it from our output and start a new buffer.
-            self.buffer = [lines.pop()]
+            self.buffer.append(lines.pop())
 
         return lines
 
@@ -373,7 +425,7 @@ class LineDecoder:
             return []
 
         lines = ["".join(self.buffer)]
-        self.buffer = []
+        self.buffer.clear()
         self.trailing_cr = False
         return lines
 

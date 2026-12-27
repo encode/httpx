@@ -9,6 +9,7 @@ import pytest
 import zstandard as zstd
 
 import httpx
+from httpx._decoders import ByteChunker, LineDecoder, TextChunker
 
 
 def test_deflate():
@@ -353,3 +354,75 @@ def test_invalid_content_encoding_header():
         content=body,
     )
     assert response.content == body
+
+
+def test_byte_chunker_emits_exact_chunks_without_bytesio_buffer() -> None:
+    unchunked = ByteChunker(chunk_size=None)
+    chunker = ByteChunker(chunk_size=4)
+
+    assert not isinstance(chunker._buffer, io.BytesIO)
+    assert unchunked.decode(b"") == []
+    assert unchunked.decode(b"abc") == [b"abc"]
+    assert unchunked.flush() == []
+
+    assert chunker.decode(b"") == []
+    assert chunker.decode(b"ab") == []
+    assert chunker.decode(b"cd") == [b"abcd"]
+    assert chunker.flush() == []
+    assert chunker.decode(b"12345678") == [b"1234", b"5678"]
+    assert chunker.decode(b"efg") == []
+    assert chunker.decode(b"hijklmnopq") == [b"efgh", b"ijkl", b"mnop"]
+    assert chunker.flush() == [b"q"]
+    assert chunker.flush() == []
+
+
+def test_text_chunker_emits_exact_chunks_without_stringio_buffer() -> None:
+    unchunked = TextChunker(chunk_size=None)
+    chunker = TextChunker(chunk_size=4)
+
+    assert not isinstance(chunker._buffer, io.StringIO)
+    assert unchunked.decode("") == []
+    assert unchunked.decode("abc") == ["abc"]
+    assert unchunked.flush() == []
+
+    assert chunker.decode("") == []
+    assert chunker.decode("ab") == []
+    assert chunker.decode("cd") == ["abcd"]
+    assert chunker.flush() == []
+    assert chunker.decode("12345678") == ["1234", "5678"]
+    assert chunker.decode("efg") == []
+    assert chunker.decode("hijklmnopq") == ["efgh", "ijkl", "mnop"]
+    assert chunker.flush() == ["q"]
+    assert chunker.flush() == []
+
+
+def test_line_decoder_merges_buffered_prefix_and_reuses_buffer() -> None:
+    decoder = LineDecoder()
+    buffer_ref = decoder.buffer
+
+    first = decoder.decode("part1")
+    second = decoder.decode("_end\nline2\r\nline3\u2028tail")
+    flushed = decoder.flush()
+
+    assert first == []
+    assert second == ["part1_end", "line2", "line3"]
+    assert flushed == ["tail"]
+    assert decoder.buffer is buffer_ref
+
+
+@pytest.mark.parametrize("payload", [b"", b"abc"])
+def test_byte_chunker_rejects_non_positive_chunk_size(payload: bytes) -> None:
+    with pytest.raises(ValueError, match="arg 3 must not be zero"):
+        ByteChunker(chunk_size=0).decode(payload)
+
+    with pytest.raises(IndexError, match="list index out of range"):
+        ByteChunker(chunk_size=-1).decode(payload)
+
+
+@pytest.mark.parametrize("payload", ["", "abc"])
+def test_text_chunker_rejects_non_positive_chunk_size(payload: str) -> None:
+    with pytest.raises(ValueError, match="arg 3 must not be zero"):
+        TextChunker(chunk_size=0).decode(payload)
+
+    with pytest.raises(IndexError, match="list index out of range"):
+        TextChunker(chunk_size=-1).decode(payload)

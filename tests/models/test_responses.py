@@ -1,11 +1,16 @@
+import email.message
 import json
 import pickle
 import typing
+import zlib
 
 import chardet
 import pytest
 
 import httpx
+import httpx._models
+from httpx._content import ByteStream
+from httpx._decoders import ByteChunker, TextChunker, TextDecoder
 
 
 class StreamingBody:
@@ -1038,3 +1043,354 @@ def test_response_decode_text_using_explicit_encoding():
     assert response.reason_phrase == "OK"
     assert response.encoding == "cp1252"
     assert response.text == text
+
+
+@pytest.mark.parametrize(
+    ["content_type", "expected"],
+    [
+        ("application/json", None),
+        ("text/plain", None),
+        ("text/plain; charset=utf-8", "utf-8"),
+        ('text/html; charset="UTF-8"', "utf-8"),
+        ("multipart/form-data; boundary=abc; charset=ISO-8859-1", "iso-8859-1"),
+        ("text/plain; charset=utf-8; format=flowed", "utf-8"),
+        ("text/plain; charset-extra=1; charset=cp1252", "cp1252"),
+    ],
+)
+def test_parse_content_type_charset_bypasses_email_message_for_simple_headers(
+    monkeypatch: pytest.MonkeyPatch,
+    content_type: str,
+    expected: str | None,
+) -> None:
+    calls = 0
+    original_message = email.message.Message
+
+    def counting_message(*args: typing.Any, **kwargs: typing.Any) -> typing.Any:
+        nonlocal calls
+        calls += 1
+        return original_message(*args, **kwargs)
+
+    monkeypatch.setattr(email.message, "Message", counting_message)
+
+    response = httpx.Response(200, headers={"Content-Type": content_type})
+    fallback_response = httpx.Response(
+        200,
+        headers={"Content-Type": "text/plain; charset*=utf-8''latin-1"},
+    )
+
+    assert response.charset_encoding == expected
+    assert calls == 0
+    assert fallback_response.charset_encoding == "latin-1"
+    assert calls == 1
+
+
+@pytest.mark.parametrize(
+    ["content_type", "expected"],
+    [
+        ("text/plain; charset*=utf-8''iso-8859-1", "iso-8859-1"),
+        ("charset; charset=utf-8", ""),
+        ("text/plain; charset; charset=utf-8", ""),
+        ("text/plain; charset='utf-8'", "'utf-8'"),
+        ('text/plain; charset=" utf-8 "', " utf-8 "),
+        ('text/plain; title="café"; charset=utf-8', "utf-8"),
+        ("text/plain; charset=utf-8; note=\u212a", "utf-8"),
+        ("text/plain; charset=", ""),
+        ('text/plain; charset=""', ""),
+    ],
+)
+def test_parse_content_type_charset_falls_back_for_complex_headers(
+    content_type: str,
+    expected: str | None,
+) -> None:
+    response = httpx.Response(
+        200,
+        headers=[(b"Content-Type", content_type.encode("utf-8"))],
+    )
+
+    assert response.charset_encoding == expected
+
+
+@pytest.mark.parametrize(
+    ["encoding", "content", "expected"],
+    [
+        ("utf-8", b"Hello \xc3\xa9\xff", "Hello é\ufffd"),
+        ("ascii", b"Hello\x80", "Hello\ufffd"),
+        ("latin-1", "Latin 1: ÿ".encode("latin-1"), "Latin 1: ÿ"),
+        ("iso-8859-1", "Österreich".encode("iso-8859-1"), "Österreich"),
+        ("cp1252", "Euro: €".encode("cp1252"), "Euro: €"),
+        ("WINDOWS-1252", "Euro: €".encode("cp1252"), "Euro: €"),
+    ],
+)
+def test_response_text_bypasses_text_decoder_for_direct_encodings(
+    monkeypatch: pytest.MonkeyPatch,
+    encoding: str,
+    content: bytes,
+    expected: str,
+) -> None:
+    calls = 0
+
+    def counting_decoder(*args: typing.Any, **kwargs: typing.Any) -> typing.Any:
+        nonlocal calls
+        calls += 1
+        return TextDecoder(*args, **kwargs)
+
+    monkeypatch.setattr(httpx._models, "TextDecoder", counting_decoder)
+
+    response = httpx.Response(
+        200,
+        content=content,
+        headers={"Content-Type": f"text/plain; charset={encoding}"},
+    )
+    fallback_response = httpx.Response(
+        200,
+        content=b"\xef",
+        headers={"Content-Type": "text/plain; charset=utf-8-sig"},
+    )
+
+    assert response.text == expected
+    assert calls == 0
+    assert fallback_response.text == ""
+    assert calls == 1
+
+
+@pytest.mark.anyio
+async def test_response_read_and_aread_bypass_byte_chunker_for_byte_stream(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = 0
+
+    def counting_chunker(*args: typing.Any, **kwargs: typing.Any) -> typing.Any:
+        nonlocal calls
+        calls += 1
+        return ByteChunker(*args, **kwargs)
+
+    monkeypatch.setattr(httpx._models, "ByteChunker", counting_chunker)
+
+    compressor = zlib.compressobj(9, zlib.DEFLATED, zlib.MAX_WBITS | 16)
+    gzip_body = compressor.compress(b"compressed") + compressor.flush()
+    request = httpx.Request("GET", "https://example.org")
+
+    sync_response = httpx.Response(200, stream=ByteStream(b"hello"))
+    async_response = httpx.Response(200, stream=ByteStream(b"async-hello"))
+    gzip_response = httpx.Response(
+        200,
+        stream=ByteStream(gzip_body),
+        headers={"Content-Encoding": "gzip"},
+    )
+    broken_response = httpx.Response(
+        200,
+        stream=ByteStream(b"invalid"),
+        headers={"Content-Encoding": "gzip"},
+        request=request,
+    )
+
+    assert sync_response.read() == b"hello"
+    assert sync_response.is_closed is True
+    assert sync_response.num_bytes_downloaded == 5
+    assert await async_response.aread() == b"async-hello"
+    assert async_response.is_closed is True
+    assert async_response.num_bytes_downloaded == 11
+    assert gzip_response.read() == b"compressed"
+    assert gzip_response.is_closed is True
+
+    with pytest.raises(httpx.DecodingError) as exc_info:
+        broken_response.read()
+
+    assert exc_info.value.request is request
+    assert broken_response.is_stream_consumed is True
+    assert broken_response.is_closed is False
+    assert calls == 0
+
+    chunked_response = httpx.Response(200, content=streaming_body())
+    assert list(chunked_response.iter_bytes(chunk_size=5)) == [
+        b"Hello",
+        b", wor",
+        b"ld!",
+    ]
+    assert calls == 1
+
+
+@pytest.mark.anyio
+async def test_response_subclass_uses_overridden_iter_bytes_on_read_and_aread() -> None:
+    class PrefixedResponse(httpx.Response):
+        def iter_bytes(self, chunk_size: int | None = None) -> typing.Iterator[bytes]:
+            yield b"sync:"
+            yield from super().iter_bytes(chunk_size=chunk_size)
+
+        async def aiter_bytes(
+            self, chunk_size: int | None = None
+        ) -> typing.AsyncIterator[bytes]:
+            yield b"async:"
+            async for chunk in super().aiter_bytes(chunk_size=chunk_size):
+                yield chunk
+
+    sync_response = PrefixedResponse(200, stream=ByteStream(b"body"))
+    async_response = PrefixedResponse(200, stream=ByteStream(b"body"))
+
+    assert sync_response.read() == b"sync:body"
+    assert await async_response.aread() == b"async:body"
+
+
+@pytest.mark.anyio
+async def test_streaming_iterators_bypass_chunkers_when_chunk_size_is_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    byte_calls = 0
+    text_calls = 0
+
+    def counting_byte_chunker(*args: typing.Any, **kwargs: typing.Any) -> typing.Any:
+        nonlocal byte_calls
+        byte_calls += 1
+        return ByteChunker(*args, **kwargs)
+
+    def counting_text_chunker(*args: typing.Any, **kwargs: typing.Any) -> typing.Any:
+        nonlocal text_calls
+        text_calls += 1
+        return TextChunker(*args, **kwargs)
+
+    monkeypatch.setattr(httpx._models, "ByteChunker", counting_byte_chunker)
+    monkeypatch.setattr(httpx._models, "TextChunker", counting_text_chunker)
+
+    compressor = zlib.compressobj(9, zlib.DEFLATED, zlib.MAX_WBITS | 16)
+    gzip_body = compressor.compress(b"streamed") + compressor.flush()
+    gzip_parts = [b"", gzip_body[:6], gzip_body[6:], b""]
+    utf8_parts = [b"hi", b"\xe3", b"\x83\x88", b"\xe3"]
+
+    def make_sync_gen(parts: list[bytes]) -> typing.Iterator[bytes]:
+        yield from parts
+
+    async def make_async_gen(parts: list[bytes]) -> typing.AsyncIterator[bytes]:
+        for part in parts:
+            yield part
+
+    sync_gzip = httpx.Response(
+        200,
+        content=make_sync_gen(gzip_parts),
+        headers={"Content-Encoding": "gzip"},
+    )
+    async_gzip = httpx.Response(
+        200,
+        content=make_async_gen(gzip_parts),
+        headers={"Content-Encoding": "gzip"},
+    )
+    sync_text = httpx.Response(200, content=make_sync_gen(utf8_parts))
+    async_text = httpx.Response(200, content=make_async_gen(utf8_parts))
+    async_raw = httpx.Response(200, content=make_async_gen([b"", b"ab", b"", b"cd"]))
+
+    assert b"".join(sync_gzip.iter_bytes()) == b"streamed"
+    assert b"".join([p async for p in async_gzip.aiter_bytes()]) == b"streamed"
+    assert list(sync_text.iter_text()) == ["hi", "ト", "\ufffd"]
+    assert [p async for p in async_text.aiter_text()] == ["hi", "ト", "\ufffd"]
+    assert [p async for p in async_raw.aiter_raw()] == [b"ab", b"cd"]
+    assert byte_calls == 0
+    assert text_calls == 0
+
+    chunked_text = httpx.Response(200, content=b"abcdef")
+    assert list(chunked_text.iter_text(chunk_size=3)) == ["abc", "def"]
+    chunked_bytes = httpx.Response(200, content=streaming_body())
+    assert list(chunked_bytes.iter_bytes(chunk_size=5)) == [b"Hello", b", wor", b"ld!"]
+    assert byte_calls == 1
+    assert text_calls == 1
+
+
+@pytest.mark.anyio
+async def test_response_read_and_aread_honor_instance_and_class_overrides(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    events: list[str] = []
+
+    sync_close_response = httpx.Response(200, stream=ByteStream(b"abc"))
+    original_close = sync_close_response.close
+
+    def instance_close() -> None:
+        events.append("instance_close")
+        original_close()
+
+    monkeypatch.setattr(sync_close_response, "close", instance_close)
+    assert sync_close_response.read() == b"abc"
+    assert sync_close_response.is_closed is True
+
+    async_close_response = httpx.Response(200, stream=ByteStream(b"abc"))
+    original_aclose = async_close_response.aclose
+
+    async def instance_aclose() -> None:
+        events.append("instance_aclose")
+        await original_aclose()
+
+    monkeypatch.setattr(async_close_response, "aclose", instance_aclose)
+    assert await async_close_response.aread() == b"abc"
+    assert async_close_response.is_closed is True
+
+    sync_iter_response = httpx.Response(200, stream=ByteStream(b"abc"))
+
+    def instance_iter_bytes(
+        chunk_size: int | None = None,
+    ) -> typing.Iterator[bytes]:
+        events.append("instance_iter_bytes")
+        yield b"override"
+
+    monkeypatch.setattr(sync_iter_response, "iter_bytes", instance_iter_bytes)
+    assert sync_iter_response.read() == b"override"
+    assert sync_iter_response.is_closed is False
+
+    async_iter_response = httpx.Response(200, stream=ByteStream(b"abc"))
+
+    async def instance_aiter_bytes(
+        chunk_size: int | None = None,
+    ) -> typing.AsyncIterator[bytes]:
+        events.append("instance_aiter_bytes")
+        yield b"aoverride"
+
+    monkeypatch.setattr(async_iter_response, "aiter_bytes", instance_aiter_bytes)
+    assert await async_iter_response.aread() == b"aoverride"
+    assert async_iter_response.is_closed is False
+
+    original_cls_close = httpx.Response.close
+    original_cls_aclose = httpx.Response.aclose
+
+    def cls_close(self: httpx.Response) -> None:
+        events.append("cls_close")
+        original_cls_close(self)
+
+    async def cls_aclose(self: httpx.Response) -> None:
+        events.append("cls_aclose")
+        await original_cls_aclose(self)
+
+    monkeypatch.setattr(httpx.Response, "close", cls_close)
+    monkeypatch.setattr(httpx.Response, "aclose", cls_aclose)
+
+    cls_sync = httpx.Response(200, stream=ByteStream(b"hi"))
+    cls_async = httpx.Response(200, stream=ByteStream(b"hi"))
+
+    assert cls_sync.read() == b"hi"
+    assert await cls_async.aread() == b"hi"
+    assert events == [
+        "instance_close",
+        "instance_aclose",
+        "instance_iter_bytes",
+        "instance_aiter_bytes",
+        "cls_close",
+        "cls_aclose",
+    ]
+
+
+@pytest.mark.anyio
+async def test_iter_bytes_filters_empty_chunks_from_overridden_iter_raw() -> None:
+    class EmptyChunkRawResponse(httpx.Response):
+        def iter_raw(self, chunk_size: int | None = None) -> typing.Iterator[bytes]:
+            yield b""
+            yield b"hi"
+            yield b""
+
+        async def aiter_raw(
+            self, chunk_size: int | None = None
+        ) -> typing.AsyncIterator[bytes]:
+            yield b""
+            yield b"hi"
+            yield b""
+
+    sync_response = EmptyChunkRawResponse(200, stream=ByteStream(b"hi"))
+    async_response = EmptyChunkRawResponse(200, stream=ByteStream(b"hi"))
+
+    assert list(sync_response.iter_bytes()) == [b"hi"]
+    assert [chunk async for chunk in async_response.aiter_bytes()] == [b"hi"]
