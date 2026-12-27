@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import gc
 import typing
+import weakref
 from datetime import timedelta
 
 import chardet
@@ -460,3 +462,19 @@ def test_client_decode_text_using_explicit_encoding():
         assert response.reason_phrase == "OK"
         assert response.encoding == "ISO-8859-1"
         assert response.text == text
+
+
+def test_bound_stream_does_not_retain_request():
+    def handler(request):
+        return httpx.Response(200, stream=httpx.ByteStream(b"ok"))
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        response = client.post("https://example.org", content=b"body")
+        assert response.is_closed
+        stream = response.stream
+        assert isinstance(stream, httpx.SyncByteStream)
+        request_ref = weakref.ref(response.request)
+        del response
+        gc.collect()
+        assert request_ref() is None
+        stream.close()

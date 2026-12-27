@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import gc
 import typing
+import weakref
 from datetime import timedelta
 
 import pytest
@@ -373,3 +375,20 @@ async def test_server_extensions(server):
         response = await client.get(url)
     assert response.status_code == 200
     assert response.extensions["http_version"] == b"HTTP/1.1"
+
+
+@pytest.mark.anyio
+async def test_bound_stream_does_not_retain_request():
+    def handler(request):
+        return httpx.Response(200, stream=httpx.ByteStream(b"ok"))
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        response = await client.post("https://example.org", content=b"body")
+        assert response.is_closed
+        stream = response.stream
+        assert isinstance(stream, httpx.AsyncByteStream)
+        request_ref = weakref.ref(response.request)
+        del response
+        gc.collect()
+        assert request_ref() is None
+        await stream.aclose()
