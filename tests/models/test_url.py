@@ -603,6 +603,12 @@ def test_url_copywith_netloc():
     assert str(new) == "https://example.net:444"
 
 
+def test_url_copywith_ipv6_netloc():
+    url = httpx.URL("http://[::1]:8080/path")
+
+    assert url.copy_with(netloc=url.netloc) == url
+
+
 def test_url_copywith_userinfo_subcomponents():
     copy_with_kwargs = {
         "username": "tom@example.org",
@@ -861,3 +867,10 @@ def test_ipv6_url_copy_with_host(url_str, new_host):
     assert url.host == "::ffff:192.168.0.1"
     assert url.netloc == b"[::ffff:192.168.0.1]:1234"
     assert str(url) == "http://[::ffff:192.168.0.1]:1234"
+
+
+def test_url_normalizes_default_port_for_uppercase_scheme():
+    url = httpx.URL("HTTP://example.com:80")
+
+    assert url.port is None
+    assert url == httpx.URL("http://example.com")
