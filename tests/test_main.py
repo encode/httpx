@@ -185,3 +185,49 @@ def test_errors():
     assert splitlines(result.output) == [
         "UnsupportedProtocol: Request URL has an unsupported protocol 'invalid://'.",
     ]
+
+
+class _RecordingClient:
+    def __init__(self, captured, **kwargs):
+        captured.update(kwargs)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def stream(self, method, url, **kwargs):
+        request = httpx.Request(method, url)
+        response = httpx.Response(200, text="ok", request=request)
+
+        class FakeStream:
+            def __enter__(self):
+                return response
+
+            def __exit__(self, *args):
+                return False
+
+        return FakeStream()
+
+
+def test_verify_enabled_by_default(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(
+        httpx._main, "Client", lambda **kwargs: _RecordingClient(captured, **kwargs)
+    )
+    runner = CliRunner()
+    result = runner.invoke(httpx.main, ["https://example.com"])
+    assert result.exit_code == 0
+    assert captured["verify"] is True
+
+
+def test_no_verify_disables_ssl_verification(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(
+        httpx._main, "Client", lambda **kwargs: _RecordingClient(captured, **kwargs)
+    )
+    runner = CliRunner()
+    result = runner.invoke(httpx.main, ["https://example.com", "--no-verify"])
+    assert result.exit_code == 0
+    assert captured["verify"] is False
