@@ -231,3 +231,14 @@ def test_no_verify_disables_ssl_verification(monkeypatch):
     result = runner.invoke(httpx.main, ["https://example.com", "--no-verify"])
     assert result.exit_code == 0
     assert captured["verify"] is False
+
+
+def test_verify_flag_enables_ssl_verification(monkeypatch):
+    captured: dict[str, typing.Any] = {}
+    monkeypatch.setattr(
+        httpx._main, "Client", lambda **kwargs: _RecordingClient(captured, **kwargs)
+    )
+    runner = CliRunner()
+    result = runner.invoke(httpx.main, ["https://example.com", "--verify"])
+    assert result.exit_code == 0
+    assert captured["verify"] is True

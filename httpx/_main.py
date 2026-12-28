@@ -85,7 +85,7 @@ def print_help() -> None:
     )
 
     table.add_row("--follow-redirects", "Automatically follow redirects.")
-    table.add_row("--no-verify", "Disable SSL verification.")
+    table.add_row("--verify / --no-verify", "Disable SSL verification.")
     table.add_row(
         "--http2", "Send the request using HTTP/2, if the remote server supports it."
     )
@@ -414,12 +414,10 @@ def handle_help(
     help="Automatically follow redirects.",
 )
 @click.option(
-    "--no-verify",
+    "--verify/--no-verify",
     "verify",
-    is_flag=True,
     default=True,
-    flag_value=False,
-    help="Disable SSL verification.",
+    help="Set to disable SSL verification.",
 )
 @click.option(
     "--http2",
