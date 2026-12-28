@@ -487,7 +487,18 @@ async def test_digest_auth_no_specified_qop() -> None:
     assert digest_data["algorithm"] == "SHA-256"
 
 
-@pytest.mark.parametrize("qop", ("auth, auth-int", "auth,auth-int", "unknown,auth"))
+@pytest.mark.parametrize(
+    "qop",
+    (
+        "auth, auth-int",
+        "auth,auth-int",
+        "unknown,auth",
+        "auth-int,  auth",
+        "auth-int,\tauth",
+        "auth ,auth-int",
+        "auth-int, \tauth",
+    ),
+)
 @pytest.mark.anyio
 async def test_digest_auth_qop_including_spaces_and_auth_returns_auth(qop: str) -> None:
     url = "https://example.org/"
