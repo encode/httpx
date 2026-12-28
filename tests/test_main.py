@@ -188,20 +188,16 @@ def test_errors():
 
 
 class _RecordingClient:
-    def __init__(
-        self, captured: dict[str, typing.Any], **kwargs: typing.Any
-    ) -> None:
+    def __init__(self, captured: dict[str, typing.Any], **kwargs: typing.Any) -> None:
         captured.update(kwargs)
 
     def __enter__(self) -> "_RecordingClient":
         return self
 
-    def __exit__(self, *args: typing.Any) -> bool:
-        return False
+    def __exit__(self, *args: typing.Any) -> None:
+        return None
 
-    def stream(
-        self, method: str, url: str, **kwargs: typing.Any
-    ) -> typing.Any:
+    def stream(self, method: str, url: str, **kwargs: typing.Any) -> typing.Any:
         request = httpx.Request(method, url)
         response = httpx.Response(200, text="ok", request=request)
 
@@ -209,8 +205,8 @@ class _RecordingClient:
             def __enter__(self) -> httpx.Response:
                 return response
 
-            def __exit__(self, *args: typing.Any) -> bool:
-                return False
+            def __exit__(self, *args: typing.Any) -> None:
+                return None
 
         return FakeStream()
 
