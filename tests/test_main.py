@@ -188,31 +188,35 @@ def test_errors():
 
 
 class _RecordingClient:
-    def __init__(self, captured, **kwargs):
+    def __init__(
+        self, captured: dict[str, typing.Any], **kwargs: typing.Any
+    ) -> None:
         captured.update(kwargs)
 
-    def __enter__(self):
+    def __enter__(self) -> "_RecordingClient":
         return self
 
-    def __exit__(self, *args):
+    def __exit__(self, *args: typing.Any) -> bool:
         return False
 
-    def stream(self, method, url, **kwargs):
+    def stream(
+        self, method: str, url: str, **kwargs: typing.Any
+    ) -> typing.Any:
         request = httpx.Request(method, url)
         response = httpx.Response(200, text="ok", request=request)
 
         class FakeStream:
-            def __enter__(self):
+            def __enter__(self) -> httpx.Response:
                 return response
 
-            def __exit__(self, *args):
+            def __exit__(self, *args: typing.Any) -> bool:
                 return False
 
         return FakeStream()
 
 
 def test_verify_enabled_by_default(monkeypatch):
-    captured = {}
+    captured: dict[str, typing.Any] = {}
     monkeypatch.setattr(
         httpx._main, "Client", lambda **kwargs: _RecordingClient(captured, **kwargs)
     )
@@ -223,7 +227,7 @@ def test_verify_enabled_by_default(monkeypatch):
 
 
 def test_no_verify_disables_ssl_verification(monkeypatch):
-    captured = {}
+    captured: dict[str, typing.Any] = {}
     monkeypatch.setattr(
         httpx._main, "Client", lambda **kwargs: _RecordingClient(captured, **kwargs)
     )
