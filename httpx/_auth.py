@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import os
-import re
 import time
 import typing
 from base64 import b64encode
@@ -329,7 +328,7 @@ class DigestAuth(Auth):
     def _resolve_qop(self, qop: bytes | None, request: Request) -> bytes | None:
         if qop is None:
             return None
-        qops = re.split(b", ?", qop)
+        qops = [item.strip(b" \t") for item in qop.split(b",")]
         if b"auth" in qops:
             return b"auth"
 
