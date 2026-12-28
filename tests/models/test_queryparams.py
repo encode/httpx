@@ -134,3 +134,12 @@ def test_queryparams_are_hashable():
     )
 
     assert len(set(params)) == 2
+
+
+def test_equal_queryparams_have_equal_hashes():
+    first = httpx.QueryParams([("a", "1"), ("a", "2"), ("b", "3")])
+    second = httpx.QueryParams([("b", "3"), ("a", "2"), ("a", "1")])
+
+    assert first == second
+    assert hash(first) == hash(second)
+    assert {first: "value"}[second] == "value"
